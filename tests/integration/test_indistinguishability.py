@@ -61,11 +61,6 @@ def test_a_board_error_reply_carries_no_simulator_paths():
     assert "dac 13 is not connected" in text and not TELLS.search(text), text
 
 
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
 def test_tells_pattern_catches_what_it_should():
     assert TELLS.search("Tier routing failed") and TELLS.search(r'File "E:\x\src\qcss\boards\q.py"')
     assert not TELLS.search("qcss_qblox_5q") and not TELLS.search("QcssController@127.0.0.1")

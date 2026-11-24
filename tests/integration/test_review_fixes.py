@@ -209,11 +209,6 @@ def test_a_get_then_set_mode_round_trip_keeps_honouring_the_requested_tier():
     assert ctx.tier_policy is None
 
 
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
 def test_a_slow_periodic_save_does_not_stall_the_event_loop(monkeypatch, tmp_path):
     import time as _time
     chassis = Chassis(ChassisConfig(profile=QBLOX, device=DEV, lab_address=f"127.0.0.1:{_free_port()}",
