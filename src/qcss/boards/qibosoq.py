@@ -69,7 +69,7 @@ class BoardJob:
     job: job_pb2.Job
     readout_keys: list[str]                                # in reply order: by ADC, then sequence order
     readout_adcs: list[int]
-    windows: dict[str, int] = field(default_factory=dict)  # result key -> decimated samples in the window
+    windows: dict[tuple[int, ...], dict[str, int]] = field(default_factory=dict)  # point -> result key -> samples
     sweep_shape: tuple[int, ...] = ()
     average: bool = False
 
@@ -149,7 +149,8 @@ def request_to_job(data: Mapping[str, Any], wiring: BoardWiring, profile: Hardwa
             if p not in _SWEEP_FIELDS:
                 raise ValueError(f"sweep parameter '{p}' is not supported by this board")
         axes.append((sw, vals))
-    windows: dict[str, int] = {}
+    windows: dict[tuple[int, ...], dict[str, int]] = {}
+    ordinal = {k: n for n, k in enumerate(readouts)}
     wf: dict[bytes, str] = {}
 
     for idx in itertools.product(*(range(n) for n in shape)):
@@ -167,12 +168,12 @@ def request_to_job(data: Mapping[str, Any], wiring: BoardWiring, profile: Hardwa
                 if ro is None:
                     raise ValueError(f"adc {el['adc']} is not connected")
                 n_dec = max(1, round(ticks(float(el["duration"])) / acq.integration_granularity_ticks))
-                windows[keys[k]] = n_dec
+                windows.setdefault(idx, {})[keys[k]] = n_dec
                 ins.add(start_tick=t, set_frequency=job_pb2.SetFrequency(
                     frame_id=ro.frame_id, frequency_hz=float(el["frequency"]) * 1e6))
                 ins.add(start_tick=t, acquire=job_pb2.Acquire(
                     channel_id=ro.channel_id, integration_ticks=n_dec * acq.integration_granularity_ticks,
-                    mode=job_pb2.ACQUISITION_MODE_INTEGRATED, register_index=len(windows) % 8, result_key=keys[k]))
+                    mode=job_pb2.ACQUISITION_MODE_INTEGRATED, register_index=ordinal[k] % 8, result_key=keys[k]))
                 continue
             b = wiring.dac.get(int(el["dac"]))
             if b is None:
@@ -206,7 +207,7 @@ def board_reply(chunks: Iterable[result_pb2.ResultChunk], bj: BoardJob) -> dict[
     per_adc: dict[int, list[np.ndarray]] = {}
     for key, adc in zip(bj.readout_keys, bj.readout_adcs, strict=True):
         rows = [np.concatenate([v for _, v in sorted(shots.get(key, {}).get(p, []), key=lambda t: t[0])])
-                / bj.windows[key] for p in points]
+                / bj.windows[p][key] for p in points]
         data = np.stack(rows) if bj.sweep_shape else rows[0]       # (points, reps) or (reps,)
         if bj.average:
             data = data.mean(axis=-1)
