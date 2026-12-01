@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import grpc
+import numpy as np
 
 from qcss.adapters.admin_server import AdminService, serve_admin
 from qcss.adapters.grpc_server import describe_device, mark_not_serving, serve
@@ -23,7 +24,7 @@ from qcss.boards.qibosoq import BoardWiring, QibosoqBoard
 from qcss.boards.qick.soc import QcssQickSoc  # numpy only: Pyro4 is imported when the face starts
 from qcss.config.device import DeviceSpec
 from qcss.config.profile import HardwareProfile
-from qcss.core.seeding import chassis_seed
+from qcss.core.seeding import Domain, chassis_seed, stream
 from qcss.core.timebase import TimeBase
 from qcss.runtime.jobs import JobManager
 from qcss.runtime.persistence import load_state, save_state
@@ -62,6 +63,11 @@ class ChassisConfig:
 log = logging.getLogger("qcss.chassis")
 
 
+def instrument_rng(global_seed: int, domain: Domain, deterministic: bool) -> np.random.Generator | None:
+    """The instrument's own noise: a seeded stream on a deterministic chassis, else None (OS entropy)."""
+    return stream(global_seed, 0, domain) if deterministic else None
+
+
 class Chassis:
     def __init__(self, config: ChassisConfig) -> None:
         self.config = config
@@ -75,7 +81,10 @@ class Chassis:
             self.restored = load_state(self.state_path, self.ctx)
         self._runner = create_simulation_runner(config.profile, config.device, tb, context=self.ctx,
                                                 workers=config.workers,
-                                                pacer=InstrumentPacer(lambda: self.ctx.time_scale))
+                                                pacer=InstrumentPacer(lambda: self.ctx.time_scale,
+                                                                     rng=instrument_rng(
+                                                                         self.ctx.global_seed, Domain.JITTER,
+                                                                         config.deterministic)))
         self.jobs: JobManager | None = None
         self._lab: grpc.aio.Server | None = None
         self._admin: grpc.aio.Server | None = None
@@ -133,7 +142,9 @@ class Chassis:
             self._qick.append(start_nameserver(c.qick_ns))
         host, _, port = c.qick_listen.partition(":")
         self.qick_soc = QcssQickSoc(description(c.qick_firmware))
-        self.qick_soc._attach(ChassisLink(self.jobs, loop, self.ctx.bindings, c.profile, dict(c.qick_loopback)))
+        self.qick_soc._attach(ChassisLink(
+            self.jobs, loop, self.ctx.bindings, c.profile, dict(c.qick_loopback),
+            rng=instrument_rng(self.ctx.global_seed, Domain.READOUT, c.deterministic)))
         board = QickBoardHost(self.qick_soc, ns_address=c.qick_ns, name=c.qick_name, host=host,
                               port=int(port or 0))
         board.start()
