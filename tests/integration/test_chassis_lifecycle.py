@@ -84,6 +84,20 @@ async def test_a_failed_periodic_save_does_not_stop_the_saving(tmp_path, monkeyp
         await chassis.stop()
 
 
+async def test_stopping_after_a_cancelled_wait_still_saves_the_chip(tmp_path):
+    """SIGTERM and Ctrl+C cancel the serving task inside wait(); stop() must still get to the save."""
+    if not _can_connect_loopback():
+        pytest.skip("Loopback socket connection not permitted in current sandbox environment")
+    chassis = Chassis(config(tmp_path, time_scale=0.0, save_interval_s=0.0))
+    await chassis.start()
+    waiting = asyncio.create_task(chassis.wait())
+    await asyncio.sleep(0.05)
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await chassis.stop()
+    assert chassis.state_path.exists()
+
+
 async def test_a_failed_start_releases_what_it_had_already_bound(tmp_path):
     if not _can_connect_loopback():
         pytest.skip("Loopback socket connection not permitted in current sandbox environment")

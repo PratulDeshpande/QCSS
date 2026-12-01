@@ -96,7 +96,7 @@ class Chassis:
         except BaseException:                           # servers already bound must not outlive a failed start
             try:
                 await self.stop()
-            except Exception:                           # noqa: BLE001 - the start failure is the error to report
+            except Exception:                           # the start failure is the error to report
                 log.exception("stopping after a failed start also failed")
             raise
 
@@ -160,7 +160,8 @@ class Chassis:
 
     async def wait(self) -> None:
         assert self._lab is not None
-        await self._lab.wait_for_termination()
+        # shield: cancelling gRPC's wait also cancels the future server.stop() awaits, so stop() never saves
+        await asyncio.shield(self._lab.wait_for_termination())
 
     async def stop(self, grace_s: float = 1.0) -> None:
         """Run every shutdown step even when one fails; the first failure is raised at the end."""
