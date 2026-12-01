@@ -54,13 +54,13 @@ def board():
     prog = Probe(SOCCFG, reps=1, final_delay=1.0, cfg={})
     prog.config_all(soc)
     soc.config_avg(0, length=prog.ro_chs[0]["length"])
-    pulses = {e.port: e for e in run(soc.state.binprog).events if e.kind == "pulse"}
+    pulses = {e.port: e for e in run(soc._state.binprog).events if e.kind == "pulse"}
     return soc, prog, pulses
 
 
 def test_a_constant_pulse_reads_back_as_its_frequency_phase_gain_and_length(board):
     soc, _, pulses = board
-    p = pulse_of(soc.state.gens[0], pulses[0].wave)
+    p = pulse_of(soc._state.gens[0], pulses[0].wave)
     assert p.tones[0].freq_hz == pytest.approx(4500e6, abs=2.0)          # 1.6 Hz register resolution
     assert np.degrees(p.tones[0].phase_rad) == pytest.approx(45, abs=1e-6)
     assert p.tones[0].amplitude == pytest.approx(0.5, abs=1 / 32766)
@@ -70,12 +70,12 @@ def test_a_constant_pulse_reads_back_as_its_frequency_phase_gain_and_length(boar
 
 def test_a_first_zone_tone_is_not_folded(board):
     soc, _, pulses = board
-    assert pulse_of(soc.state.gens[1], pulses[1].wave).tones[0].freq_hz == pytest.approx(3000e6, abs=2.0)
+    assert pulse_of(soc._state.gens[1], pulses[1].wave).tones[0].freq_hz == pytest.approx(3000e6, abs=2.0)
 
 
 def test_an_arbitrary_pulse_plays_the_envelope_it_was_given_scaled_by_its_gain(board):
     soc, prog, pulses = board
-    p = pulse_of(soc.state.gens[1], pulses[1].wave)
+    p = pulse_of(soc._state.gens[1], pulses[1].wave)
     env = prog.envelopes[1]["envs"]["g"]["data"]                       # int16 (n, 2) as uploaded
     assert p.envelope is not None and len(p.envelope) == p.n_samples == env.shape[0]
     want = (env[:, 0] + 1j * env[:, 1]) / 32766
@@ -85,12 +85,12 @@ def test_an_arbitrary_pulse_plays_the_envelope_it_was_given_scaled_by_its_gain(b
 
 def test_a_negative_gain_keeps_its_sign(board):
     soc, _, pulses = board
-    assert pulse_of(soc.state.gens[5], pulses[5].wave).tones[0].amplitude == pytest.approx(-0.4, abs=1 / 32766)
+    assert pulse_of(soc._state.gens[5], pulses[5].wave).tones[0].amplitude == pytest.approx(-0.4, abs=1 / 32766)
 
 
 def test_a_mux_pulse_plays_the_tones_its_mask_selects(board):
     soc, _, pulses = board
-    p = pulse_of(soc.state.gens[MUX], pulses[MUX].wave)
+    p = pulse_of(soc._state.gens[MUX], pulses[MUX].wave)
     assert len(p.tones) == 1                                             # mask=[1]: the second tone only
     t = p.tones[0]
     assert t.freq_hz == pytest.approx(7280e6, abs=2e3)
@@ -101,13 +101,33 @@ def test_a_mux_pulse_plays_the_tones_its_mask_selects(board):
 
 def test_a_readout_reads_back_its_frequency_and_window(board):
     soc, prog, _ = board
-    r = readout_of(soc.state.readouts[0])
+    r = readout_of(soc._state.readouts[0])
     assert r.freq_hz == pytest.approx(7150e6, abs=1e3)
     assert r.sample_rate_hz == pytest.approx(76.8e6)
     assert r.length == prog.ro_chs[0]["length"] == round(1.0 * 76.8)
-    assert readout_of(soc.state.readouts[1]).freq_hz == pytest.approx(7280e6, abs=1e3)
+    assert readout_of(soc._state.readouts[1]).freq_hz == pytest.approx(7280e6, abs=1e3)
 
 
 def test_an_unconfigured_readout_has_no_frequency():
     soc = QcssQickSoc(CFG)
-    assert readout_of(soc.state.readouts[3]).freq_hz is None
+    assert readout_of(soc._state.readouts[3]).freq_hz is None
+
+
+def test_an_envelope_address_far_past_an_unloaded_memory_allocates_nothing_big(board):
+    """A client's envelope address is 24 bits: with no envelope loaded, the answer is zeros, not a huge array."""
+    import tracemalloc
+
+    soc, _, pulses = board
+    gen = soc._state.gens[1]
+    wave = list(pulses[1].wave)
+    wave[2] = 1 << 20                                                    # envelope address, in fabric cycles
+    gen.envelope, saved = None, gen.envelope
+    try:
+        tracemalloc.start()
+        p = pulse_of(gen, tuple(wave))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+        gen.envelope = saved
+    assert p.envelope is not None and not np.any(p.envelope)
+    assert peak < 1 << 20

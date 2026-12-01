@@ -248,7 +248,7 @@ def test_zcu111_tproc_v2_translation():
     prog.config_all(soc)
     prog.config_bufs(soc, enable_avg=True, enable_buf=False)
 
-    tr = translate(run(soc.state.binprog), soc.state, bindings, prof)
+    tr = translate(run(soc._state.binprog), soc._state, bindings, prof)
     assert len(tr.jobs) == 1
     job = tr.jobs[0]
     assert len(job.program_points) == 3
