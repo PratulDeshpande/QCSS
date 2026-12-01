@@ -70,8 +70,9 @@ class FluxChain:
         for f in (self.truth, self.pre):
             if f is not None:
                 (f.reset_ihp if isinstance(f, QbloxRTP) else f.reset)()
-                if getattr(f, "fir", None) is not None:        # reset_ihp clears the accumulator only
-                    f.fir.reset()
+                fir = getattr(f, "fir", None)
+                if fir is not None:                             # reset_ihp clears the accumulator only
+                    fir.reset()
         self.next_sample = 0
 
     def render(self, v: np.ndarray, start_sample: int) -> np.ndarray:

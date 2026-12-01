@@ -188,7 +188,7 @@ class DeviceState:
         self.clock.t_s = clock_s
         self.scenarios = Scenarios(n, frozen=bool(sc["frozen"]), dead=dead, f_offset_ghz=f_off, t1_factor=t1_fac,
                                    tls=tls, bursts=injected)
-        if not self.enabled:
+        if t1_ou is None or f_ou is None or baths is None:      # dynamics off: nothing more was saved
             return
         for d, x in zip(self.t1_drifts, t1_ou, strict=True):
             d.ou.x = x
@@ -197,5 +197,5 @@ class DeviceState:
                 p.x = x
         for bath, defects in zip(self.tls_baths, baths, strict=True):
             bath.defects = defects
-        if burst_state is not None:
+        if burst_state is not None and self.bursts is not None:
             self.bursts._next_s, self.bursts.arrival_times_s, self.bursts.events = burst_state

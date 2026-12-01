@@ -64,4 +64,5 @@ def test_an_idle_gap_gives_the_fir_the_iir_tail_and_reset_clears_the_fir_too():
     ref = whole.render(np.r_[pulse, np.zeros(gap), pulse], 0)
     assert np.allclose(out, ref[20 + gap:])                  # the same as streaming the idle samples
     gapped.reset()
+    assert gapped.pre is not None and gapped.pre.fir is not None
     assert not np.any(gapped.pre.fir.zi)
