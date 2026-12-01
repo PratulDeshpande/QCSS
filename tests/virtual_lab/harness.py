@@ -118,6 +118,7 @@ class QibolabAdapter:
                 else:
                     raise ValueError(f"'{name}' is not a native gate of this device")
             elif isinstance(st, ast.QuantumMeasurementStatement):
+                assert isinstance(st.measure, ast.QuantumMeasurement), "call-expression measures are not supported"
                 target: Any = st.target
                 reg = target.name.name if isinstance(target, ast.IndexedIdentifier) else target.name
                 idx = int(cast(Any, target).indices[0][0].value) if isinstance(target, ast.IndexedIdentifier) else 0

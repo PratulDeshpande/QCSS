@@ -12,6 +12,9 @@ updates:
     ignore:
       - dependency-name: protobuf
       - dependency-name: grpcio-tools
+      # qibolab (and qibocal, which needs the same qibolab) are pinned exactly: bump both by hand.
+      - dependency-name: qibolab
+      - dependency-name: qibocal
   # The QCSS Explorer frontend (integrations/qcss_dashboard/web).
   - package-ecosystem: npm
     directory: /integrations/qcss_dashboard/web
@@ -20,3 +23,7 @@ updates:
     groups:
       web:
         patterns: ["*"]
+    # @xyflow/react v13 is a breaking major (Atlas.tsx types); migrate it deliberately.
+    ignore:
+      - dependency-name: "@xyflow/*"
+        update-types: ["version-update:semver-major"]
