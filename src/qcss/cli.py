@@ -881,8 +881,11 @@ def technician_request(requests_dir: str, scope: str):
 @click.option("--full-every", type=click.FloatRange(min=1), default=86400.0, show_default=True, help="Seconds")
 @click.option("--cz-every", type=click.FloatRange(min=1), default=7 * 86400.0, show_default=True, help="Seconds")
 @click.option("--poll", type=click.FloatRange(min=0.1), default=30.0, show_default=True, help="Idle poll period, s")
+@click.option("--timeout", type=click.FloatRange(min=0, min_open=True), default=3600.0, show_default=True,
+              help="Seconds one runcard may run before it is stopped and counted as failed. At about 11 s a sweep "
+                   "point (1000 shots, 5 qubits), the full CZ runcard needs hours: raise this to match")
 def technician_run(platforms_dir: str, platform: str, reports: str, requests_dir: str, env_pairs: tuple[str, ...],
-                   quick_every: float, full_every: float, cz_every: float, poll: float):
+                   quick_every: float, full_every: float, cz_every: float, poll: float, timeout: float):
     """Keep a platform calibrated: requests first, then quick checks, full bring-ups and CZ as they come due."""
     from qcss.technician import Technician
     from qcss.technician.schedule import Shift
@@ -890,7 +893,8 @@ def technician_run(platforms_dir: str, platform: str, reports: str, requests_dir
     if bad:
         raise click.BadParameter(f"expected NAME=VALUE, got {bad[0]!r}", param_hint="--env")
     env = dict(p.split("=", 1) for p in env_pairs)
-    tech = Technician(pathlib.Path(platforms_dir), platform, reports=pathlib.Path(reports), env=env)
+    tech = Technician(pathlib.Path(platforms_dir), platform, reports=pathlib.Path(reports), env=env,
+                      timeout_s=timeout)
     cards = {k: RUNCARDS_DIR / f for k, (f, _) in CALIBRATION_SCOPES.items()}
 
     def calibrate(runcard: pathlib.Path):

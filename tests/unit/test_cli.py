@@ -180,3 +180,37 @@ def test_a_technician_env_entry_without_an_equals_sign_is_a_usage_error(tmp_path
                                  "--reports", str(tmp_path / "rep"), "--requests-dir", str(tmp_path / "req"),
                                  "--env", "QCSS_ADDRESS"])
     assert r.exit_code == 2 and "QCSS_ADDRESS" in r.output and "NAME=VALUE" in r.output
+
+
+def _technician_run(tmp_path, *extra: str):
+    return CliRunner().invoke(app, ["technician", "run", "--platforms-dir", str(tmp_path), "--platform", "p",
+                                    "--reports", str(tmp_path / "rep"), "--requests-dir", str(tmp_path / "req"),
+                                    *extra])
+
+
+def test_the_technician_runcard_timeout_reaches_the_technician(tmp_path, monkeypatch):
+    import qcss.technician
+    import qcss.technician.schedule
+    seen = {}
+
+    class Tech:
+        def __init__(self, *a, **kw):
+            seen.update(kw)
+
+    class OffShift:
+        def __init__(self, *a, **kw): ...
+
+        def step(self):
+            raise KeyboardInterrupt
+    monkeypatch.setattr(qcss.technician, "Technician", Tech)
+    monkeypatch.setattr(qcss.technician.schedule, "Shift", OffShift)
+    assert _technician_run(tmp_path, "--timeout", "18000").exit_code == 0
+    assert seen["timeout_s"] == 18000.0
+    assert _technician_run(tmp_path).exit_code == 0
+    assert seen["timeout_s"] == 3600.0
+
+
+@pytest.mark.parametrize("bad", ["0", "-5"])
+def test_a_non_positive_technician_timeout_is_a_usage_error(tmp_path, bad):
+    r = _technician_run(tmp_path, "--timeout", bad)
+    assert r.exit_code == 2 and "--timeout" in r.output
