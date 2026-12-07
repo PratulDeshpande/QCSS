@@ -181,6 +181,12 @@ def test_overlapping_pulses_on_one_qubit_need_pulse_level_physics():
         ctx.plan(_overlapping_drive_and_flux_on_q0(job_pb2.FIDELITY_TIER_T1B_STATEVECTOR))
 
 
+def test_requested_t0_is_refused_for_overlapping_pulses_on_one_qubit():
+    ctx = SimulationContext(QBLOX, DEV)
+    with pytest.raises(TierRoutingError):
+        ctx.plan(_overlapping_drive_and_flux_on_q0(job_pb2.FIDELITY_TIER_T0_SURROGATE))
+
+
 def test_a_raw_trace_job_runs_on_t2_under_the_chassis_auto_policy():
     ctx = SimulationContext(QBLOX, DEV)
     ctx.tier_policy = "AUTO"                                # what every chassis sets
