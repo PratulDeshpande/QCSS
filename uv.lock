@@ -2104,7 +2104,7 @@ requires-dist = [
     { name = "pyvisa-sim", marker = "extra == 'adapters'", specifier = ">=0.7" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qcodes", marker = "extra == 'adapters'", specifier = ">=0.61" },
-    { name = "qibo", marker = "extra == 'qibocal'", specifier = ">=0.3,<0.4" },
+    { name = "qibo", marker = "extra == 'qibocal'", specifier = ">=0.3.1,<0.3.7" },
     { name = "qibo", marker = "extra == 'qibolab'", specifier = ">=0.3,<0.4" },
     { name = "qibocal", marker = "extra == 'qibocal'", specifier = "==0.2.6" },
     { name = "qibolab", marker = "extra == 'qibocal'", specifier = "==0.2.17" },
