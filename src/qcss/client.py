@@ -49,7 +49,10 @@ class QcssRpcError(Exception):
         call: grpc.Call = err  # type: ignore[assignment]   # every RpcError a stub raises is also a Call
         fields: list[tuple[str, str]] = []
         preconditions: list[tuple[str, str, str]] = []
-        status = rpc_status.from_call(call)
+        try:
+            status = rpc_status.from_call(call)
+        except ValueError:          # details mangled in transit (oversized trailer): keep the code and message
+            status = None
         for detail in status.details if status is not None else ():
             br, pf = error_details_pb2.BadRequest(), error_details_pb2.PreconditionFailure()
             if detail.Unpack(br):
