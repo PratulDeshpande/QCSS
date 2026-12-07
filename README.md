@@ -116,10 +116,13 @@ it from a pinned commit: `uv pip install "qibosoq @ git+https://github.com/qibot
 | --- | --- | --- |
 | `quick.yml` | single-shot classification, Ramsey, T1, readout check | 4 h (`--quick-every`) |
 | `full.yml` | resonator and qubit spectroscopy, Rabi, Ramsey, T1, T2, single shot, standard RB | 24 h (`--full-every`) |
-| `cz.yml` | CZ chevron, `correct_virtual_z_phases`, `optimize_two_qubit_gate` | 7 days (`--cz-every`) |
+| `cz.yml` | flux response (`flux_amplitude_frequency`), CZ chevron, `correct_virtual_z_phases`, 2Q RB with and without interleaved CZ | 7 days (`--cz-every`) |
 
 The schedule runs on wall time. Every result is checked before it is installed: NaN or infinite values,
-amplitudes beyond full scale and non-positive durations or frequencies are refused.
+amplitudes beyond full scale and non-positive durations or frequencies are refused, and a run that
+changed nothing (Qibocal dropped every update) is counted as failed. Each runcard may run for
+`--timeout` seconds (default 3600). A simulated sweep point costs about 11 s (1000 shots, 5 qubits), so
+`cz.yml` needs hours: give the technician a longer `--timeout` when it runs CZ calibrations.
 
 ## How a job runs inside the chassis
 
@@ -179,6 +182,10 @@ uv sync --extra qibocal --group lab --group dev    # plus the virtual lab (Qibol
 ```
 
 With pip (25.1 or newer for dependency groups): `python -m pip install -e ".[qibocal]" -e integrations/qcss_qibolab --group dev`.
+
+QCSS and its Qibolab driver need protobuf 5.x. Installed into an environment that has protobuf 6 or 7
+(Quark's has 7), the driver downgrades protobuf for everything in that environment. Give the driver its own
+environment.
 
 <!-- AUTO-GENERATED from pyproject.toml: extras and dependency groups -->
 | Name | Kind | Installs |
