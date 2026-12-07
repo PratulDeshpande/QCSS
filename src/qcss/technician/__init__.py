@@ -79,6 +79,9 @@ class Technician:
         if ok:
             ok, why = self._plausible(new)
             log += why
+        if ok and not self._changed(new):
+            # Qibocal drops an update it has nowhere to write, then dumps the platform it loaded
+            ok, log = False, log + "\nQibocal changed nothing: every update was dropped, so nothing was installed"
         replaced = self._install(new) if ok else []
         return CalibrationOutcome(ok, out, log[-20_000:], sorted(os.listdir(self.platform_dir)), replaced)
 
@@ -104,7 +107,25 @@ class Technician:
                 return False, f"\nupdated {name} does not parse"
             if not ok:
                 return False, f"\nupdated {name} holds NaN or infinite values: the fit failed"
+        for name in CALIBRATION_FILES:                 # Qibolab writes a failed fit's NaN as null
+            old = self.platform_dir / name
+            if (new / name).exists() and old.exists():
+                where = _nulled(json.loads(old.read_text(encoding="utf-8")),
+                                json.loads((new / name).read_text(encoding="utf-8")))
+                if where:
+                    return False, f"\nupdated {name} sets {where} to null where it had a number: the fit failed"
         return True, ""
+
+    def _changed(self, new: Path) -> bool:
+        """Whether Qibocal's platform differs from the installed one in any value (formatting aside).
+
+        Empty entries count as absent, so the empty calibration.json Qibocal writes for a platform that
+        had none is no change. Both files have already parsed in _plausible.
+        """
+        def load(path: Path) -> Any:
+            return _pruned(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
+        return any(load(new / name) != load(self.platform_dir / name)
+                   for name in CALIBRATION_FILES if (new / name).exists())
 
     def _install(self, new: Path) -> list[str]:
         """Put the new calibration set in place whole, or leave the old one.
@@ -147,6 +168,33 @@ class Technician:
             f.flush()
             os.fsync(f.fileno())
         return tmp
+
+
+def _nulled(old: Any, new: Any, where: str = "") -> str:
+    """The first place where `old` holds a number and `new` holds null, or ""."""
+    if new is None and isinstance(old, int | float) and not isinstance(old, bool):
+        return where or "/"
+    if isinstance(old, Mapping) and isinstance(new, Mapping):
+        pairs: Any = ((k, old[k], new[k]) for k in old if k in new)
+    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        pairs = ((i, a, b) for i, (a, b) in enumerate(zip(old, new, strict=True)))
+    else:
+        return ""
+    for key, a, b in pairs:
+        found = _nulled(a, b, f"{where}/{key}")
+        if found:
+            return found
+    return ""
+
+
+def _pruned(value: Any) -> Any:
+    """The value without its None, {} and [] entries (recursively); None if nothing is left."""
+    if isinstance(value, Mapping):
+        kept = {k: v for k, v in ((k, _pruned(v)) for k, v in value.items()) if v is not None}
+        return kept or None
+    if isinstance(value, list):
+        return [_pruned(v) for v in value] or None
+    return value
 
 
 def _impossible(data: Mapping[str, Any]) -> str:

@@ -81,6 +81,63 @@ def test_a_sound_fit_is_accepted(tech, tmp_path):
     assert tech._plausible(new) == (True, "")
 
 
+def _qibocal_writes(monkeypatch, params: dict, calibration: dict | None) -> None:
+    """Stand in for a Qibocal run that succeeds and leaves this updated platform in its report."""
+    import subprocess
+
+    def run(cmd, **kw):
+        new = Path(cmd[cmd.index("-o") + 1]) / "new_platform"
+        new.mkdir(parents=True)
+        (new / "parameters.json").write_text(json.dumps(params, indent=4), encoding="utf-8")   # re-serialised
+        if calibration is not None:
+            (new / "calibration.json").write_text(json.dumps(calibration), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+@pytest.mark.parametrize("calibration", [
+    {"single_qubits": {"0": {"t1": [20e-6, 1e-6]}}},                       # dumped back as it was
+    None,                                                                   # not dumped at all
+])
+def test_a_run_that_changed_nothing_is_not_ok_and_installs_nothing(tech, monkeypatch, calibration):
+    before = {n: (tech.platform_dir / n).read_bytes() for n in ("parameters.json", "calibration.json")}
+    _qibocal_writes(monkeypatch, _params(), calibration)
+    outcome = tech.calibrate(Path("quick.yml"))
+    assert not outcome.ok and outcome.replaced == []
+    assert "changed nothing" in outcome.log
+    assert {n: (tech.platform_dir / n).read_bytes() for n in before} == before
+
+
+def test_an_empty_calibration_skeleton_is_no_change_when_the_platform_had_none(tmp_path, monkeypatch):
+    folder = tmp_path / "platforms" / "p"
+    folder.mkdir(parents=True)
+    (folder / "parameters.json").write_text(json.dumps(_params()), encoding="utf-8")
+    tech = Technician(tmp_path / "platforms", "p", reports=tmp_path / "reports")
+    _qibocal_writes(monkeypatch, _params(), {"single_qubits": {}, "two_qubits": {}, "readout_mitigation_matrix": None})
+    assert not tech.calibrate(Path("quick.yml")).ok
+
+
+def test_a_run_that_changed_a_value_is_installed(tech, monkeypatch):
+    _qibocal_writes(monkeypatch, _params(amplitude=0.55), {"single_qubits": {"0": {"t1": [20e-6, 1e-6]}}})
+    outcome = tech.calibrate(Path("quick.yml"))
+    assert outcome.ok and sorted(outcome.replaced) == ["calibration.json", "parameters.json"]
+
+
+@pytest.mark.parametrize("params, calibration, where", [
+    (dict(_params(), native_gates={"single_qubit": {"0": {"RX": [["0/drive", {
+        "kind": "pulse", "duration": None, "amplitude": None, "envelope": {"kind": "gaussian", "rel_sigma": 0.2},
+        "relative_phase": 0.0}]]}}}), {"single_qubits": {"0": {"t1": [20e-6, 1e-6]}}}, "parameters.json"),
+    (_params(amplitude=0.55), {"single_qubits": {"0": {"t1": [None, None]}}}, "calibration.json"),
+])
+def test_a_number_that_became_null_is_a_failed_fit(tech, tmp_path, params, calibration, where):
+    """Qibolab writes a failed fit's NaN as JSON null (quark-QCSS #15)."""
+    new = tmp_path / "new"
+    _write_set(new, params, calibration)
+    ok, message = tech._plausible(new)
+    assert not ok
+    assert where in message and "null" in message
+
+
 def test_a_non_finite_calibration_json_is_refused_too(tech, tmp_path):
     new = tmp_path / "new"
     _write_set(new, _params(amplitude=0.6), {"single_qubits": {"0": {"x": float("inf")}}})
