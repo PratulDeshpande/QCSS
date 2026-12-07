@@ -157,12 +157,19 @@ def translate(sequence: PulseSequence, configs: Mapping[str, Any], options: Exec
             ins.add(start_tick=0, set_frequency=job_pb2.SetFrequency(
                 frame_id=frame, frequency_hz=upd["frequency"] - los[_cid(q, role)]))
         cursor: dict[str, float] = {}
+        shifts: dict[tuple[str, int], Any] = {}
         for ch, p in items:
             q, role = instrument_channel(ch)
             used.add(q)
             t = cursor.get(ch, 0.0)
             if isinstance(p, VirtualZ):
-                ins.add(start_tick=b.tick(t), shift_phase=job_pb2.ShiftPhase(frame_id=f"q{q}", delta_rad=p.phase))
+                # same-tick virtual Zs of one frame are one NCO update (Qibolab's Qblox driver merges them too)
+                key = (f"q{q}", b.tick(t))
+                if key in shifts:
+                    shifts[key].delta_rad += p.phase
+                else:
+                    shifts[key] = ins.add(start_tick=key[1], shift_phase=job_pb2.ShiftPhase(
+                        frame_id=key[0], delta_rad=p.phase)).shift_phase
             elif isinstance(p, Readout | Acquisition):
                 acq = p.acquisition if isinstance(p, Readout) else p
                 key = str(acq.id)
