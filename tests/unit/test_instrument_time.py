@@ -54,9 +54,9 @@ def test_a_deterministic_chassis_draws_the_instrument_noise_from_its_seed():
     from qcss.chassis import instrument_rng
     from qcss.core.seeding import Domain
 
-    first = instrument_rng(7, Domain.JITTER, True).standard_normal(4)
-    again = instrument_rng(7, Domain.JITTER, True).standard_normal(4)
-    assert np.array_equal(first, again)
+    a, b = instrument_rng(7, Domain.JITTER, True), instrument_rng(7, Domain.JITTER, True)
+    assert a is not None and b is not None
+    assert np.array_equal(a.standard_normal(4), b.standard_normal(4))
 
 
 def test_a_non_deterministic_chassis_draws_fresh_entropy_each_time():
