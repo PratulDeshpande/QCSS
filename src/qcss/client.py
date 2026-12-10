@@ -49,7 +49,10 @@ class QcssRpcError(Exception):
         call: grpc.Call = err  # type: ignore[assignment]   # every RpcError a stub raises is also a Call
         fields: list[tuple[str, str]] = []
         preconditions: list[tuple[str, str, str]] = []
-        status = rpc_status.from_call(call)
+        try:
+            status = rpc_status.from_call(call)
+        except ValueError:          # details mangled in transit (oversized trailer): keep the code and message
+            status = None
         for detail in status.details if status is not None else ():
             br, pf = error_details_pb2.BadRequest(), error_details_pb2.PreconditionFailure()
             if detail.Unpack(br):
@@ -129,7 +132,11 @@ class QcssClient:
         return self._call(self._stub.GetJobStatus, pb.GetJobStatusRequest(job_id=job_id)).status
 
     def wait(self, job_id: str, *, poll_s: float = 0.2, timeout_s: float | None = None) -> result_pb2.JobStatus:
-        """Poll until the job reaches a terminal state (COMPLETED, FAILED, CANCELLED or REJECTED)."""
+        """Poll until the job reaches a terminal state (COMPLETED, FAILED, CANCELLED or REJECTED).
+
+        Results wait on the server for results(), up to its per-job retention cap (256 MiB by default). A job
+        that would exceed the cap with nobody reading fails and says so: stream results() while it runs instead.
+        """
         deadline = None if timeout_s is None else time.monotonic() + timeout_s
         while True:
             st = self.status(job_id)

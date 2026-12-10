@@ -9,20 +9,22 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import grpc
+import numpy as np
 
 from qcss.adapters.admin_server import AdminService, serve_admin
-from qcss.adapters.grpc_server import describe_device, serve
+from qcss.adapters.grpc_server import describe_device, mark_not_serving, serve
 from qcss.adapters.instrument_faults import InstrumentFaults
 from qcss.boards.qibosoq import BoardWiring, QibosoqBoard
 from qcss.boards.qick.soc import QcssQickSoc  # numpy only: Pyro4 is imported when the face starts
 from qcss.config.device import DeviceSpec
 from qcss.config.profile import HardwareProfile
-from qcss.core.seeding import chassis_seed
+from qcss.core.seeding import Domain, chassis_seed, stream
 from qcss.core.timebase import TimeBase
 from qcss.runtime.jobs import JobManager
 from qcss.runtime.persistence import load_state, save_state
@@ -58,6 +60,14 @@ class ChassisConfig:
     save_interval_s: float = 60.0
 
 
+log = logging.getLogger("qcss.chassis")
+
+
+def instrument_rng(global_seed: int, domain: Domain, deterministic: bool) -> np.random.Generator | None:
+    """The instrument's own noise: a seeded stream on a deterministic chassis, else None (OS entropy)."""
+    return stream(global_seed, 0, domain) if deterministic else None
+
+
 class Chassis:
     def __init__(self, config: ChassisConfig) -> None:
         self.config = config
@@ -71,7 +81,10 @@ class Chassis:
             self.restored = load_state(self.state_path, self.ctx)
         self._runner = create_simulation_runner(config.profile, config.device, tb, context=self.ctx,
                                                 workers=config.workers,
-                                                pacer=InstrumentPacer(lambda: self.ctx.time_scale))
+                                                pacer=InstrumentPacer(lambda: self.ctx.time_scale,
+                                                                     rng=instrument_rng(
+                                                                         self.ctx.global_seed, Domain.JITTER,
+                                                                         config.deterministic)))
         self.jobs: JobManager | None = None
         self._lab: grpc.aio.Server | None = None
         self._admin: grpc.aio.Server | None = None
@@ -87,6 +100,16 @@ class Chassis:
         return Path(self.config.state_dir) / STATE_FILE
 
     async def start(self) -> None:
+        try:
+            await self._start()
+        except BaseException:                           # servers already bound must not outlive a failed start
+            try:
+                await self.stop()
+            except Exception:                           # the start failure is the error to report
+                log.exception("stopping after a failed start also failed")
+            raise
+
+    async def _start(self) -> None:
         c = self.config
         self.jobs = JobManager(self._runner,
                                create_simulation_validator(c.profile, self.ctx.tb, c.device, context=self.ctx),
@@ -119,7 +142,9 @@ class Chassis:
             self._qick.append(start_nameserver(c.qick_ns))
         host, _, port = c.qick_listen.partition(":")
         self.qick_soc = QcssQickSoc(description(c.qick_firmware))
-        self.qick_soc._attach(ChassisLink(self.jobs, loop, self.ctx.bindings, c.profile, dict(c.qick_loopback)))
+        self.qick_soc._attach(ChassisLink(
+            self.jobs, loop, self.ctx.bindings, c.profile, dict(c.qick_loopback),
+            rng=instrument_rng(self.ctx.global_seed, Domain.READOUT, c.deterministic)))
         board = QickBoardHost(self.qick_soc, ns_address=c.qick_ns, name=c.qick_name, host=host,
                               port=int(port or 0))
         board.start()
@@ -135,7 +160,10 @@ class Chassis:
     async def _save_periodically(self) -> None:
         while True:
             await asyncio.sleep(self.config.save_interval_s)
-            await asyncio.to_thread(self.save)          # JSON + fsync off the event loop; the snapshot takes device_lock
+            try:
+                await asyncio.to_thread(self.save)      # JSON + fsync off the event loop; the snapshot takes device_lock
+            except Exception:                           # a full disk must not end the saving
+                log.exception("saving the chip state failed; retrying at the next interval")
 
     def save(self) -> None:
         if self.config.state_dir is not None:
@@ -143,21 +171,44 @@ class Chassis:
 
     async def wait(self) -> None:
         assert self._lab is not None
-        await self._lab.wait_for_termination()
+        # shield: cancelling gRPC's wait also cancels the future server.stop() awaits, so stop() never saves
+        await asyncio.shield(self._lab.wait_for_termination())
 
     async def stop(self, grace_s: float = 1.0) -> None:
-        if self._saver is not None:
-            self._saver.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._saver
+        """Run every shutdown step even when one fails; the first failure is raised at the end."""
+        errors: list[Exception] = []
+
+        async def step(fn: Any, *args: Any) -> None:
+            try:
+                await fn(*args)
+            except Exception as exc:                    # noqa: BLE001 - the rest must still run
+                errors.append(exc)
+
+        async def stop_saver() -> None:
+            if self._saver is not None:
+                self._saver.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._saver
+
+        async def stop_qick() -> None:
+            loops, self._qick = list(self._qick), []
+            for loop in loops:
+                await step(asyncio.to_thread, loop.stop)
+
+        if self._lab is not None:
+            await step(mark_not_serving, self._lab)
+        await step(stop_saver)
         if self._board is not None:
-            await self._board.stop()
-        for loop in self._qick:
-            await asyncio.to_thread(loop.stop)
-        self._qick.clear()
+            await step(self._board.stop)
+        await step(stop_qick)
         for server in (self._lab, self._admin):
             if server is not None:
-                await server.stop(grace=grace_s)
+                await step(server.stop, grace_s)
         if self.jobs is not None:
-            await self.jobs.close()
-        self.save()
+            await step(self.jobs.close)
+        pool = getattr(self._runner, "pool", None)
+        if pool is not None:
+            await step(asyncio.to_thread, lambda: pool.shutdown(wait=False, cancel_futures=True))
+        await step(asyncio.to_thread, self.save)
+        if errors:
+            raise errors[0]

@@ -80,6 +80,15 @@ def test_virtual_z_and_relative_phase_follow_qibolab_conventions():
     assert pt.main.instructions[1].play.phase_offset_rad == pytest.approx(0.3)
 
 
+def test_same_tick_virtual_zs_of_one_frame_become_one_shift():
+    seq = PulseSequence([("0/drive", VirtualZ(phase=1.2)), ("0/drive", VirtualZ(phase=0.5)),
+                         ("1/drive", VirtualZ(phase=0.7)), ("0/drive", Delay(duration=16)),
+                         ("0/drive", VirtualZ(phase=0.1))])
+    (pt,) = translate(seq, CONFIGS, opts(), [], los=LOS).job.program_points
+    shifts = [(i.start_tick, i.shift_phase.frame_id, i.shift_phase.delta_rad) for i in pt.main.instructions]
+    assert shifts == [(0, "q0", pytest.approx(1.7)), (0, "q1", pytest.approx(0.7)), (16, "q0", pytest.approx(0.1))]
+
+
 def test_an_amplitude_sweep_becomes_one_program_per_point():
     p = rx()
     seq = PulseSequence([("0/drive", p), ("0/acquisition", mz())])
@@ -148,3 +157,18 @@ def test_results_take_qibolabs_shape(acq, avg, shape):
     assert res.shape == shape == o.results_shape([[sw]])
     if acq is AcquisitionType.DISCRIMINATION and avg is AveragingMode.CYCLIC:
         np.testing.assert_allclose(res, [0.25, 0.75])
+
+
+def test_sweeping_a_readout_probe_pulse_is_refused_not_silently_flat():
+    ro = mz()
+    seq = PulseSequence([("0/acquisition", ro)])
+    sw = Sweeper(parameter=Parameter.amplitude, values=np.array([0.1, 0.2]), pulses=[ro.probe])
+    with pytest.raises(ValueError, match="readout probe"):
+        translate(seq, CONFIGS, opts(), [[sw]], los=LOS)
+
+
+def test_an_acquisition_that_is_not_a_whole_number_of_4_ticks_is_refused():
+    seq = PulseSequence([("0/acquisition", Readout(acquisition=Acquisition(duration=2002),
+                                                    probe=mz().probe))])
+    with pytest.raises(ValueError, match="multiples of 4 ticks"):
+        translate(seq, CONFIGS, opts(), [], los=LOS)

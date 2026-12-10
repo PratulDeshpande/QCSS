@@ -22,6 +22,13 @@ REPO_ROOT = TESTS_DIR.parent
 PROFILES_DIR = REPO_ROOT / "src" / "qcss" / "config" / "profiles"
 
 
+@pytest.fixture(scope="session")
+def anyio_backend():
+    # One event loop for the whole run: grpc.aio's poller thread outlives a per-test loop and
+    # then fails with "Event loop is closed" at teardown (seen on windows-latest).
+    return "asyncio"
+
+
 @pytest.fixture
 def qblox_profile():
     return load_profile(PROFILES_DIR / "qblox_cluster_5q.yaml")

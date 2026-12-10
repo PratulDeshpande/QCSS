@@ -100,3 +100,26 @@ def test_replies_nest_per_adc_readout_point_and_shot(average, swept, shape):
     chunks = [_chunk(p, np.arange(4) + 1j * (k + 1), key) for k, p in enumerate(points)]
     reply = board_reply(chunks, bj)
     assert np.asarray(reply["i"]).shape == shape and np.asarray(reply["q"]).shape == shape
+
+
+def test_register_index_follows_the_readouts_order_on_every_sweep_point():
+    """Each readout keeps one register, numbered by its place in the reply order (ADC, then sequence)."""
+    sw = {"expts": 2, "parameters": ["duration"], "indexes": [1], "starts": [1.0], "stops": [2.0]}
+    seq = [drive(), readout(adc=1, duration=2.0), readout(adc=0, start_delay=0.1, duration=2.0)]
+    bj = request_to_job(request(seq, [sw]), WIRING, PROFILE)
+    by_adc = dict(zip(bj.readout_adcs, bj.readout_keys, strict=True))
+    for pt in bj.job.program_points:
+        regs = {i.acquire.result_key: i.acquire.register_index for i in pt.main.instructions if i.HasField("acquire")}
+        assert {regs[by_adc[0]], regs[by_adc[1]]} == {0, 1}
+        assert regs[by_adc[0]] == 0 and regs[by_adc[1]] == 1
+
+
+def test_each_sweep_point_is_normalised_by_its_own_window():
+    sw = {"expts": 2, "parameters": ["duration"], "indexes": [1], "starts": [1.0], "stops": [2.0]}
+    bj = request_to_job(request([drive(), readout(duration=2.0)], [sw], reps=2), WIRING, PROFILE)
+    (key,) = bj.readout_keys
+    points = [(0,), (1,)]
+    assert bj.windows[(0,)][key] != bj.windows[(1,)][key]        # the sweep really changes the window
+    chunks = [_chunk(p, np.full(2, float(bj.windows[p][key])), key) for p in points]
+    reply = board_reply(chunks, bj)
+    np.testing.assert_allclose(reply["i"], np.ones((1, 1, 2, 2)))

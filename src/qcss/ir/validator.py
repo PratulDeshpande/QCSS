@@ -164,9 +164,15 @@ class Validator:
                 rep.error(f"generator[{gid}]", f"{len(wids)} waveforms > max {g.max_waveforms}")
 
     def _frame_ops(self, prog: Program, ops, rep: ValidationReport) -> None:
-        # a frame op executes on every generator that has a channel bound to the frame
+        # a frame op executes on every generator that has a channel bound to the frame, except a
+        # cross-resonance channel the program never plays: it sits on the control's generator, which
+        # would otherwise take the target's virtual Zs as its own NCO updates
+        used = {op.channel_id for op in ops if isinstance(op, Play | Acquire)}
         gens_of_frame: dict[str, set[str]] = defaultdict(set)
         for b in prog.bindings.values():
+            if b.kind is ChannelKind.CROSS_RESONANCE and b.channel_id not in used:
+                gens_of_frame.setdefault(b.frame_id, set())       # the frame is still known
+                continue
             gens_of_frame[b.frame_id].add(b.generator_id)
         last: dict[str, int] = {}
         for op in sorted((o for o in ops if isinstance(o, FrameOp)), key=lambda o: o.start):
@@ -234,6 +240,8 @@ class Validator:
             if op.sequencer_id not in self.gen:
                 rep.error(op.path + ".sequencer_id", f"unknown sequencer '{op.sequencer_id}'")
                 continue
+            if not op.condition.registers:
+                rep.error(op.path + ".condition", "a condition needs at least one register")
             if len(op.condition.registers) > f.max_condition_addresses:
                 rep.error(op.path + ".condition", f"more than {f.max_condition_addresses} condition registers")
             for r in op.condition.registers:

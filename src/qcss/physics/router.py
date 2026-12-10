@@ -39,6 +39,8 @@ def route(requested: str, lifted: list[Any] | None, n_qubits: int, feedback_kind
     if req == "T3":
         return RouteDecision(None, "T3 (quantum trajectories) is not implemented; request T2 for pulse-level physics")
     if req == "T0":
+        if lifted is None:
+            return RouteDecision(None, "T0 requires every pulse to lift to a gate")
         return RouteDecision("T0", "requested")
     if req == "T2":
         if n_qubits <= T2_MAX_QUTRITS:

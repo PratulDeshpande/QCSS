@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+import numpy as np
 import pytest
 
 from qcss.timing.instrument_time import InstrumentPacer
@@ -47,3 +48,21 @@ async def test_cancel_cuts_the_wait_short():
     t0 = time.monotonic()
     await run.pace(30.0, cancel)
     assert time.monotonic() - t0 < 0.5
+
+
+def test_a_deterministic_chassis_draws_the_instrument_noise_from_its_seed():
+    from qcss.chassis import instrument_rng
+    from qcss.core.seeding import Domain
+
+    a, b = instrument_rng(7, Domain.JITTER, True), instrument_rng(7, Domain.JITTER, True)
+    assert a is not None and b is not None
+    assert np.array_equal(a.standard_normal(4), b.standard_normal(4))
+
+
+def test_a_non_deterministic_chassis_draws_fresh_entropy_each_time():
+    from qcss.chassis import instrument_rng
+    from qcss.core.seeding import Domain
+
+    first = instrument_rng(7, Domain.JITTER, False)
+    again = instrument_rng(7, Domain.JITTER, False)
+    assert first is None and again is None                 # the pacer and translator then use OS entropy

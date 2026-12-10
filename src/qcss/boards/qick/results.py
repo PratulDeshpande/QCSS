@@ -12,7 +12,7 @@ whose data is in the buffers.
 ADC units. The chassis integrates the window it simulated (a boxcar sum, in model units). The board's
 values are ADC counts: each decimated sample is the window's mean over its span times
 ``ADC_COUNTS_PER_UNIT``, plus the readout's fixed offset (``iq_offset``, which qick subtracts again),
-truncated to an integer as the firmware's arithmetic does; the accumulated value is their sum.
+floored to an integer (math.floor, not int()) as the firmware's arithmetic does; the accumulated value is their sum.
 """
 from __future__ import annotations
 
@@ -46,8 +46,10 @@ class ChassisLink:
     """The board's way into the chassis: submit a job, stream its result chunks."""
 
     def __init__(self, jobs: Any, loop: asyncio.AbstractEventLoop, bindings: Mapping[str, ChannelBinding],
-                 profile: HardwareProfile, loopback: Mapping[int, int] | None = None) -> None:
+                 profile: HardwareProfile, loopback: Mapping[int, int] | None = None,
+                 rng: np.random.Generator | None = None) -> None:
         self.jobs, self.loop, self.bindings, self.profile = jobs, loop, bindings, profile
+        self.rng = rng                                # cable noise; None: OS entropy
         self.loopback = dict(loopback or {})          # bench test cables: generator -> readout
 
     def run(self, job: job_pb2.Job, on_chunk: Callable[[result_pb2.ResultChunk], None]) -> None:
@@ -141,7 +143,7 @@ def start_round(state: BoardState, link: ChassisLink | None, on_error: Callable[
             if link is None:                          # nothing to measure: the shots happen, the buffers stay
                 _count_all(rnd, trace.counter(COUNTER_ADDR))
                 return
-            tr = translate(trace, state, link.bindings, link.profile, link.loopback)
+            tr = translate(trace, state, link.bindings, link.profile, link.loopback, rng=link.rng)
             _execute(rnd, tr, state, link)
         except BaseException as exc:                  # noqa: BLE001 - surfaces through the board's RPCs
             with rnd.cond:

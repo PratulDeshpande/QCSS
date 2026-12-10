@@ -20,10 +20,12 @@ import sys
 import numpy as np
 
 from qcss.cli import _resolve_device_path, _resolve_profile_path
+from qcss.config.device import DeviceSpec
 from qcss.config.loader import load_device, load_profile
 from qcss.core.ndarray import from_proto, to_proto
+from qcss.physics.transmon import f01_ghz
 from qcss.readout.discriminator import fit_binary_discriminator
-from qcss.runtime.runner import SimulationContext, create_simulation_runner
+from qcss.runtime.runner import DEFAULT_FLUX_PHI0_PER_FS, SimulationContext, create_simulation_runner
 from qcss.v1 import job_pb2
 
 PI_NS, REL_SIGMA, READOUT_NS = 40, 0.2, 2000
@@ -87,6 +89,29 @@ def fitted_discriminator(ctx: SimulationContext, conv: Convention, q: int, pi_am
     return -disc.rotation_rad, disc.threshold          # Qibolab rotates by +iq_angle (QCSS by -rotation)
 
 
+def qibocal_calibration(ctx: SimulationContext, dev: DeviceSpec, configs: dict[str, dict]) -> dict:
+    """calibration.json: the measured chip properties Qibocal keeps beside parameters.json.
+
+    Without an entry per qubit and pair, Qibocal drops its T1, T2, RB and spectroscopy updates, and the
+    CZ chevron has no flux coefficients to start from (quark-QCSS #8, #10). The qubit frequency is the
+    drive frequency on record; the flux coefficients are Qibocal's own fit (detuning in GHz, quadratic in
+    the flux amplitude, from zero) applied to the chip's flux response, as the last cooldown measured it.
+    """
+    amplitudes = np.linspace(0.0, 0.5, 26)
+    single = {}
+    for q, d in sorted(ctx.qdef.items()):
+        phi_per_amp = dev.m_fast[q][q] if dev.m_fast is not None else DEFAULT_FLUX_PHI0_PER_FS
+        detuning = (np.asarray(f01_ghz(d.phi_offset + phi_per_amp * amplitudes, d.f_max_ghz, d.ec_ghz, d.d_asym))
+                    - f01_ghz(d.phi_offset, d.f_max_ghz, d.ec_ghz, d.d_asym))
+        f01 = configs[f"{q}/drive"]["frequency"]
+        single[str(q)] = {"qubit": {
+            "frequency_01": f01, "frequency_12": round(f01 - d.ec_ghz * 1e9),   # alpha = -E_C
+            "maximum_frequency": round(d.f_max_ghz * 1e9), "asymmetry": d.d_asym,
+            "flux_coefficients": [round(c, 6) for c in np.polyfit(amplitudes, detuning, 2)]}}
+    two = {f"{a}-{b}": {} for a, b in (c.qubit_pair for c in dev.couplers)}
+    return {"single_qubits": single, "two_qubits": two}
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("platform_dir", type=pathlib.Path)
@@ -95,6 +120,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--board", choices=["cluster", "qibosoq"], default="cluster",
                     help="how the platform's instrument samples pulses and reports IQ")
+    ap.add_argument("--calibration-only", action="store_true",
+                    help="keep the platform's parameters.json and write only calibration.json to match it")
     args = ap.parse_args(argv)
     rng = np.random.default_rng(args.seed)
     prof = load_profile(_resolve_profile_path(args.profile))
@@ -102,6 +129,12 @@ def main(argv: list[str]) -> int:
     assert d_path is not None
     dev = load_device(d_path)
     ctx = SimulationContext(prof, dev, global_seed=args.seed, tier_policy="T1B")
+    if args.calibration_only:
+        configs = json.loads((args.platform_dir / "parameters.json").read_text(encoding="utf-8"))["configs"]
+        (args.platform_dir / "calibration.json").write_text(
+            json.dumps(qibocal_calibration(ctx, dev, configs), indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {args.platform_dir / 'calibration.json'}")
+        return 0
     conv = Convention(args.board, ctx)
     configs: dict[str, dict] = {}
     single: dict[str, dict] = {}
@@ -138,7 +171,9 @@ def main(argv: list[str]) -> int:
               "native_gates": {"single_qubit": single, "two_qubit": two, "coupler": {}}}
     args.platform_dir.mkdir(parents=True, exist_ok=True)
     (args.platform_dir / "parameters.json").write_text(json.dumps(params, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {args.platform_dir / 'parameters.json'}")
+    (args.platform_dir / "calibration.json").write_text(
+        json.dumps(qibocal_calibration(ctx, dev, configs), indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {args.platform_dir / 'parameters.json'} and calibration.json")
     return 0
 
 
