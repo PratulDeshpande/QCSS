@@ -150,7 +150,12 @@ def create_app(config: Settings | None = None) -> FastAPI:
                 return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
             if settings.read_only and not path.startswith(("/api/sandbox/", "/api/views/")):
                 return JSONResponse({"detail": "the dashboard runs in read-only mode"}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        # Only directives that cannot affect how the app loads its own scripts and styles.
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
 
     @app.exception_handler(ConfigError)
     async def _config_error(_: Request, exc: ConfigError) -> JSONResponse:
