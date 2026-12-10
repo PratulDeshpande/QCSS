@@ -44,7 +44,8 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.ref == 'refs/heads/main'
+    # A private copy of this repository has no Pages site: build the docs there, don't deploy them.
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

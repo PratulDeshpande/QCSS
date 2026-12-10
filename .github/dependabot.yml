@@ -12,7 +12,9 @@ updates:
     ignore:
       - dependency-name: protobuf
       - dependency-name: grpcio-tools
-      # qibolab (and qibocal, which needs the same qibolab) are pinned exactly: bump both by hand.
+      # qibolab (and qibocal, which needs the same qibolab) are pinned exactly, and qibo is capped to what that
+      # qibocal can import: bump all three by hand.
+      - dependency-name: qibo
       - dependency-name: qibolab
       - dependency-name: qibocal
   # The QCSS Explorer frontend (integrations/qcss_dashboard/web).
