@@ -11,6 +11,8 @@ cannot tell it is a simulator.
 
 ### Added
 
+* A ZCU111 QICK board, experimental: profiles `qick_zcu111_4q` and `qick_zcu111_5q`, firmware descriptions
+  `zcu111_v1_5q` and `zcu111_v2_5q`. No number in them has been checked against a real ZCU111 bitstream.
 * QCSS Explorer (`integrations/qcss_dashboard`): an operator dashboard that explains, visualizes and configures
   every layer (profile, device, calibration, job, chassis), with an embedded virtual lab, a sandbox that runs jobs
   through QCSS's own pipeline, admin and lab-bench views, and a registry that documents every config field.
@@ -104,6 +106,32 @@ cannot tell it is a simulator.
   longer costs a step per T1/10 of idle.
 * CI type-checks against the lab stack (Qibolab, Qibocal) and runs the virtual-lab tests in their own
   job; `cryptography` is a dev dependency, so the TLS tests run and pyright is clean.
+* Every CZ through Qibolab was refused, and so was a same-tick `rz` on two coupled qubits or on one qubit
+  twice. A virtual Z counted as an NCO update on the generators of cross-resonance channels the program
+  never played, and same-tick virtual Zs of one frame were two updates. Both are fixed: the validator
+  charges only cross-resonance channels in use, and the Qibolab driver merges same-tick virtual Zs
+  (quark-QCSS #7).
+* The platforms ship a `calibration.json` with an entry per qubit and pair: frequencies and the flux
+  coefficients the CZ chevron starts from. `scripts/make_platform_parameters.py --calibration-only` writes
+  it. Before this, Qibocal dropped T1, T2, RB and spectroscopy results, and the CZ runcard crashed on its
+  first pair (quark-QCSS #8, #10).
+* `cz.yml` measures each qubit's flux response before the chevron, and the CZ fidelity after it
+  (2Q RB with interleaved CZ) (quark-QCSS #10).
+* The technician counts a run that changed nothing as failed, and does not install it (quark-QCSS #9).
+  It refuses a run that turns a number into null (Qibolab's JSON for a failed fit's NaN). It used to
+  install a CZ with a null amplitude and duration (quark-QCSS #15).
+* `qcss technician run --timeout` sets how long one runcard may run. It was fixed at 3600 s, so the CZ
+  runcard always failed (quark-QCSS #13).
+* A refusal with hundreds of violations reached the client as `RESOURCE_EXHAUSTED: Stream removed`. The
+  server now keeps the details under gRPC's 8 KiB metadata limit and ends them with a count of the rest,
+  and the client falls back to the status code and message if the details cannot be decoded (quark-QCSS #11).
+* The `qibocal` extra keeps qibo below 0.3.7, which moved a module Qibocal 0.2.6 imports.
+* A requested T0 is refused when a pulse cannot be lifted to a gate.
+
+### Known limitations
+
+* The Qibolab driver pins protobuf 5.x (`grpcio-tools` 1.71). Installed into an environment with
+  protobuf 7, as Quark's is, it downgrades protobuf. Install it in its own environment (quark-QCSS #14).
 
 ### Deprecated
 

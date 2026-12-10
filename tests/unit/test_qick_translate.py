@@ -37,7 +37,7 @@ def _translate(prog_cls, reps=REPS, **kw):
     prog = prog_cls(SOCCFG, reps=reps, final_delay=kw.pop("final_delay", 1.0), cfg={})
     prog.config_all(soc)
     prog.config_bufs(soc, enable_avg=True, enable_buf=False)
-    return translate(run(soc.state.binprog), soc.state, BINDINGS, PROFILE), prog
+    return translate(run(soc._state.binprog), soc._state, BINDINGS, PROFILE), prog
 
 
 def _ops(point, kind):

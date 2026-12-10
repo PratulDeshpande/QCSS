@@ -181,6 +181,12 @@ def test_overlapping_pulses_on_one_qubit_need_pulse_level_physics():
         ctx.plan(_overlapping_drive_and_flux_on_q0(job_pb2.FIDELITY_TIER_T1B_STATEVECTOR))
 
 
+def test_requested_t0_is_refused_for_overlapping_pulses_on_one_qubit():
+    ctx = SimulationContext(QBLOX, DEV)
+    with pytest.raises(TierRoutingError):
+        ctx.plan(_overlapping_drive_and_flux_on_q0(job_pb2.FIDELITY_TIER_T0_SURROGATE))
+
+
 def test_a_raw_trace_job_runs_on_t2_under_the_chassis_auto_policy():
     ctx = SimulationContext(QBLOX, DEV)
     ctx.tier_policy = "AUTO"                                # what every chassis sets
@@ -207,11 +213,6 @@ def test_a_get_then_set_mode_round_trip_keeps_honouring_the_requested_tier():
     mode.tier_policy = job_pb2.FIDELITY_TIER_UNSPECIFIED                  # back to the job's own choice
     asyncio.run(admin.SetMode(apb.SetModeRequest(mode=mode), None))      # type: ignore[arg-type]
     assert ctx.tier_policy is None
-
-
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
 
 
 def test_a_slow_periodic_save_does_not_stall_the_event_loop(monkeypatch, tmp_path):

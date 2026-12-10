@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import pathlib
+import signal
 import sys
 import time
 from typing import Any
@@ -219,7 +221,7 @@ def validate(job_path: str, profile: str, device: str | None):
     default=None,
     help="Override simulation fidelity tier",
 )
-@click.option("--chunk-size", "-c", type=int, default=1024, help="Chunk size in shots (part of the seed key)")
+@click.option("--chunk-size", "-c", type=click.IntRange(min=1), default=1024, help="Chunk size in shots (part of the seed key)")
 @click.option("--output", "-o", type=click.Path(), default=None, help="Output JSON results file")
 def run(job_path: str, profile: str, device: str | None, shots: int | None, tier: str | None,
         chunk_size: int, output: str | None):
@@ -441,12 +443,15 @@ def serve_cmd(host: str, port: int, listen: str | None, profile: str, device: st
                                f"qick_zcu111_5q (profile '{profile}' has none)")
     d_path = _resolve_device_path(device)
     dev = load_device(d_path) if d_path else None
-    chassis = Chassis(ChassisConfig(
-        profile=prof, device=dev, lab_address=addr, admin_address=admin_listen, tls=tls, token=token,
-        admin_token=admin_token, state_dir=pathlib.Path(state_dir) if state_dir else None, seed=seed,
-        time_scale=time_scale, deterministic=deterministic, tier=tier.upper(), workers=workers,
-        reflection=debug_reflection, board_address=board_listen, qick_ns=qick_ns, qick_name=qick_name,
-        qick_listen=qick_listen, qick_firmware=qick_firmware, qick_start_ns=qick_start_ns, qick_loopback=cables))
+    try:
+        chassis = Chassis(ChassisConfig(
+            profile=prof, device=dev, lab_address=addr, admin_address=admin_listen, tls=tls, token=token,
+            admin_token=admin_token, state_dir=pathlib.Path(state_dir) if state_dir else None, seed=seed,
+            time_scale=time_scale, deterministic=deterministic, tier=tier.upper(), workers=workers,
+            reflection=debug_reflection, board_address=board_listen, qick_ns=qick_ns, qick_name=qick_name,
+            qick_listen=qick_listen, qick_firmware=qick_firmware, qick_start_ns=qick_start_ns, qick_loopback=cables))
+    except ValueError as err:                       # a saved state that cannot be restored, for one
+        raise click.ClickException(str(err)) from None
 
     security = ("TLS" if tls else "plaintext") + (", token required" if token else ", no token")
     click.echo(f"Starting QCSS ControlService on {addr} ({security}) with profile '{prof.profile_name}'...")
@@ -454,6 +459,10 @@ def serve_cmd(host: str, port: int, listen: str | None, profile: str, device: st
         click.echo(f"Restored the chip from {chassis.state_path}.")
 
     async def run_server():
+        task = asyncio.current_task()
+        assert task is not None
+        with contextlib.suppress(NotImplementedError):  # no asyncio signal handlers on Windows, where Ctrl+C still works
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
         await chassis.start()
         click.secho(f"QCSS ControlService listening on {addr}. Press Ctrl+C to terminate.", fg="green")
         if admin_listen is not None:
@@ -469,7 +478,7 @@ def serve_cmd(host: str, port: int, listen: str | None, profile: str, device: st
 
     try:
         asyncio.run(run_server())
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         click.echo("\nServer terminated by user.")
 
 
@@ -872,8 +881,11 @@ def technician_request(requests_dir: str, scope: str):
 @click.option("--full-every", type=click.FloatRange(min=1), default=86400.0, show_default=True, help="Seconds")
 @click.option("--cz-every", type=click.FloatRange(min=1), default=7 * 86400.0, show_default=True, help="Seconds")
 @click.option("--poll", type=click.FloatRange(min=0.1), default=30.0, show_default=True, help="Idle poll period, s")
+@click.option("--timeout", type=click.FloatRange(min=0, min_open=True), default=3600.0, show_default=True,
+              help="Seconds one runcard may run before it is stopped and counted as failed. At about 11 s a sweep "
+                   "point (1000 shots, 5 qubits), the full CZ runcard needs hours: raise this to match")
 def technician_run(platforms_dir: str, platform: str, reports: str, requests_dir: str, env_pairs: tuple[str, ...],
-                   quick_every: float, full_every: float, cz_every: float, poll: float):
+                   quick_every: float, full_every: float, cz_every: float, poll: float, timeout: float):
     """Keep a platform calibrated: requests first, then quick checks, full bring-ups and CZ as they come due."""
     from qcss.technician import Technician
     from qcss.technician.schedule import Shift
@@ -881,7 +893,8 @@ def technician_run(platforms_dir: str, platform: str, reports: str, requests_dir
     if bad:
         raise click.BadParameter(f"expected NAME=VALUE, got {bad[0]!r}", param_hint="--env")
     env = dict(p.split("=", 1) for p in env_pairs)
-    tech = Technician(pathlib.Path(platforms_dir), platform, reports=pathlib.Path(reports), env=env)
+    tech = Technician(pathlib.Path(platforms_dir), platform, reports=pathlib.Path(reports), env=env,
+                      timeout_s=timeout)
     cards = {k: RUNCARDS_DIR / f for k, (f, _) in CALIBRATION_SCOPES.items()}
 
     def calibrate(runcard: pathlib.Path):

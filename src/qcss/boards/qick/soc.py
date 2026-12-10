@@ -6,7 +6,7 @@ which board it reached. ``qick.pyro.start_server`` turns REQUIRE_EXPOSE off, so 
 is remotely callable; anything private starts with an underscore.
 
 The board keeps what the FPGA keeps (program memory, envelope memories, generator and readout settings,
-counters) in ``state``, and loses all of it when the board reboots (``_reboot``), as a power cycle does.
+counters) in ``_state``, and loses all of it when the board reboots (``_reboot``), as a power cycle does.
 The real board's other methods are listed in ``NOT_YET_SERVED`` until the face serves them.
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ class QcssQickSoc:
     def __init__(self, cfg: dict[str, Any]) -> None:
         self._cfg = copy.deepcopy(cfg)
         self._tproc_version = {"axis_tproc64x32_x8": 1, "qick_processor": 2}[cfg["tprocs"][0]["type"]]
-        self.state = BoardState.power_on(self._cfg)
+        self._state = BoardState.power_on(self._cfg)
         self._link: ChassisLink | None = None
         self._round: Round | None = None
         self._stream: tuple[int, list[int], list[int]] | None = None
@@ -95,7 +95,7 @@ class QcssQickSoc:
 
     def _reboot(self) -> None:
         """A power cycle: the FPGA forgets everything it was given (the chip does not)."""
-        self.state = BoardState.power_on(self._cfg)
+        self._state = BoardState.power_on(self._cfg)
         self._round, self._stream = None, None
 
     # -- configuration ---------------------------------------------------------------------------------
@@ -108,19 +108,19 @@ class QcssQickSoc:
             if self._tproc_version == 1:
                 raise KeyError(src)                        # the v1 driver looks src up in a dict
             raise RuntimeError(f"start_src must be internal or external, got {src}")
-        self.state.start_src = src
+        self._state.start_src = src
 
     def stop_tproc(self, lazy=False):
         if self._tproc_version == 2 or not lazy:
-            self.state.running = False
+            self._state.running = False
 
     def start_tproc(self):
-        if self._tproc_version == 2 and self.state.start_src != "internal":
+        if self._tproc_version == 2 and self._state.start_src != "internal":
             return                                     # armed: it starts on the external trigger
-        if self.state.binprog is None:
+        if self._state.binprog is None:
             raise RuntimeError("no program loaded")
-        self._round = start_round(self.state, self._link)
-        self.state.running = True
+        self._round = start_round(self._state, self._link)
+        self._state.running = True
 
     def load_bin_program(self, binprog, load_mem=True):
         if self._tproc_version == 1:
@@ -130,18 +130,18 @@ class QcssQickSoc:
             # silently where numpy 2 raises, so wrap explicitly: the tProc reads the same 32 bits either way
             prog = {k: None if v is None else np.asarray(v, dtype=np.int64).astype(np.int32)
                     for k, v in dict(binprog).items()}
-        self.state.binprog, self.state.running = prog, False
-        self.state.mem_loaded = bool(load_mem)
+        self._state.binprog, self._state.running = prog, False
+        self._state.mem_loaded = bool(load_mem)
 
     def reload_mem(self):
         if self._tproc_version == 2:
-            self.state.mem_loaded = True
+            self._state.mem_loaded = True
 
     def reset_gens(self):
-        self.state.running = False                      # a zero-output program runs and ends
+        self._state.running = False                      # a zero-output program runs and ends
 
     def load_envelope(self, ch, data, addr):
-        gen = self.state.gens[ch]
+        gen = self._state.gens[ch]
         data = np.array(data, dtype=np.int16)
         maxlen = gen.cfg.get("maxlen")
         if maxlen is None:
@@ -157,20 +157,20 @@ class QcssQickSoc:
     def set_nyquist(self, ch, nqz, force=False):
         if nqz not in [1, 2]:
             raise RuntimeError("Nyquist zone must be 1 or 2")
-        self.state.gens[ch].nqz = nqz
+        self._state.gens[ch].nqz = nqz
 
     def set_mixer_freq(self, ch, f, ro_ch=None, phase_reset=True):
-        self.state.gens[ch]
+        self._state.gens[ch]
         raise NotImplementedError("This channel does not have a mixer.")    # no generator of these builds has one
 
     def config_mux_gen(self, ch, tones):
-        gen = self.state.gens[ch]
+        gen = self._state.gens[ch]
         if len(tones) > gen.cfg["n_tones"]:
             raise RuntimeError("Too many tones defined for this mux generator.")
         gen.tones = list(tones)
 
     def config_mux_readout(self, pfbpath, cfgs, sel=None):
-        ros = [r for r in self.state.readouts if r.cfg.get("ro_fullpath") == pfbpath]
+        ros = [r for r in self._state.readouts if r.cfg.get("ro_fullpath") == pfbpath]
         if not ros:
             raise AttributeError(f"'QickSoc' object has no attribute '{pfbpath}'")
         if not ros[0].cfg["has_outsel"] and sel is not None:
@@ -181,30 +181,30 @@ class QcssQickSoc:
                     r.pfb = dict(c)
 
     def configure_readout(self, ch, ro_regs):
-        self.state.readouts[ch].regs = ro_regs
+        self._state.readouts[ch].regs = ro_regs
 
     def load_weights(self, ch, data, addr=0):
-        self.state.readouts[ch]
+        self._state.readouts[ch]
         raise KeyError("wgt_maxlen")                   # no avg buffer of these builds has a weights memory
 
     def config_avg(self, ch, address=0, length=1, edge_counting=False, high_threshold=1000, low_threshold=0):
-        self.state.readouts[ch].avg = {"address": address, "length": length, "edge_counting": edge_counting,
-                                       "high_threshold": high_threshold, "low_threshold": low_threshold}
+        self._state.readouts[ch].avg = {"address": address, "length": length, "edge_counting": edge_counting,
+                                        "high_threshold": high_threshold, "low_threshold": low_threshold}
 
     def config_buf(self, ch, address=0, length=1):
-        self.state.readouts[ch].buf = {"address": address, "length": length}
+        self._state.readouts[ch].buf = {"address": address, "length": length}
 
     def enable_buf(self, ch, enable_avg=True, enable_buf=True):
-        self.state.readouts[ch].enabled = (bool(enable_avg), bool(enable_buf))
+        self._state.readouts[ch].enabled = (bool(enable_avg), bool(enable_buf))
 
     # -- rounds and counters ---------------------------------------------------------------------------
 
     def clear_tproc_counter(self, addr):
         if self._tproc_version == 1:
-            self.state.counters[addr] = 0
+            self._state.counters[addr] = 0
         else:
-            self.state.counters = dict.fromkeys(_V2_COUNTERS, 0)   # a v2 tProc reset zeroes all registers
-            self.state.running = False
+            self._state.counters = dict.fromkeys(_V2_COUNTERS, 0)   # a v2 tProc reset zeroes all registers
+            self._state.running = False
         self._round = None
 
     def get_tproc_counter(self, addr):
@@ -212,7 +212,7 @@ class QcssQickSoc:
             raise KeyError(addr)                       # the v2 driver maps addr to axi_r_dt1/2 with a dict
         rnd = self._round
         if rnd is None or addr != 1:
-            return self.state.counters.get(addr, 0)
+            return self._state.counters.get(addr, 0)
         seen = rnd.counter
         rnd.wait(lambda: rnd.counter != seen, 0.005)   # a register read over the bus takes its time
         if rnd.error is not None:
@@ -222,7 +222,7 @@ class QcssQickSoc:
     # -- readout buffers ------------------------------------------------------------------------------
 
     def get_accumulated(self, ch, address=0, length=None):
-        ro = self.state.readouts[ch]
+        ro = self._state.readouts[ch]
         if length is None:
             length = ro.cfg["avg_maxlen"]
         if length >= ro.cfg["avg_maxlen"]:
@@ -232,7 +232,7 @@ class QcssQickSoc:
         return self._round.ring(ch, address, length)
 
     def get_decimated(self, ch, address=0, length=None):
-        ro = self.state.readouts[ch]
+        ro = self._state.readouts[ch]
         if length is None:
             length = ro.cfg["buf_maxlen"]
         if length >= ro.cfg["buf_maxlen"]:
@@ -273,7 +273,7 @@ class QcssQickSoc:
             if newshots <= 0:
                 break
             bufs = [rnd.history(ch, rnd.streamed * n, newshots * n) for ch, n in zip(ch_list, reads, strict=True)]
-            addr = rnd.streamed * reads[-1] % self.state.readouts[ch_list[-1]].cfg["avg_maxlen"]
+            addr = rnd.streamed * reads[-1] % self._state.readouts[ch_list[-1]].cfg["avg_maxlen"]
             rnd.streamed = shots
             new_data.append((newshots, (bufs, (time.time() - rnd.t_start, shots, addr, newshots))))
         return new_data

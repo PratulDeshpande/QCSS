@@ -61,6 +61,44 @@ def test_qibocal_recalibrates_the_pi_pulse_and_the_calibration_set_changes(lab, 
     assert sorted(os.listdir(tech.platform_dir)) == sorted(outcome.files_after)   # nothing half-written left
 
 
+def test_a_measured_t1_lands_in_the_shipped_calibration_json(lab, tmp_path):
+    """Without an entry per qubit Qibocal drops T1, T2, RB and spectroscopy updates (quark-QCSS #8)."""
+    _, tech, _ = lab
+    runcard = tmp_path / "t1.yml"
+    runcard.write_text("platform: qcss_qblox_5q\ntargets: [0]\nactions:\n  - id: t1\n    operation: t1\n"
+                       "    parameters: {delay_before_readout_start: 16, delay_before_readout_end: 120016,\n"
+                       "                 delay_before_readout_step: 20000, nshots: 300, relaxation_time: 300000}\n",
+                       encoding="utf-8")
+    outcome = tech.calibrate(runcard)
+    assert outcome.ok, outcome.log
+    cal = json.loads((tech.platform_dir / "calibration.json").read_text(encoding="utf-8"))
+    t1, _ = cal["single_qubits"]["0"]["t1"]
+    assert 1e3 < t1 < 1e6                                   # ns: a T1 of microseconds, as the chip has
+    assert cal["single_qubits"]["1"]["qubit"]["flux_coefficients"]        # the rest of the set is kept
+
+
+def test_the_cz_chevron_starts_from_the_shipped_flux_coefficients_and_never_installs_a_null_cz(lab, tmp_path):
+    """The chevron read flux_coefficients that no platform had and crashed on its first pair (quark-QCSS #10).
+
+    Now it acquires the scan. Whether a scan this small can be fitted depends on shot noise: a failed fit writes
+    the CZ amplitude and duration as null, which must not be installed (quark-QCSS #15).
+    """
+    _, tech, _ = lab
+    before = calibration_set_digest(tech.platform_dir)
+    runcard = tmp_path / "chevron.yml"
+    runcard.write_text("platform: qcss_qblox_5q\ntargets: [[0, 1]]\nactions:\n  - id: chevron\n"
+                       "    operation: chevron\n    parameters: {amplitude_min: 0.30, amplitude_max: 0.31,\n"
+                       "      amplitude_step: 0.01, duration_min: 20, duration_max: 28, duration_step: 4,\n"
+                       "      nshots: 50, relaxation_time: 300000}\n", encoding="utf-8")
+    outcome = tech.calibrate(runcard)
+    assert (outcome.report_dir / "data" / "chevron-0" / "data.npz").exists(), outcome.log    # the scan ran
+    params = json.loads((tech.platform_dir / "parameters.json").read_text(encoding="utf-8"))
+    _, flux = params["native_gates"]["two_qubit"]["0-1"]["CZ"][0]
+    assert flux["amplitude"] is not None and flux["duration"] is not None
+    if not outcome.ok:
+        assert calibration_set_digest(tech.platform_dir) == before
+
+
 def test_a_failed_calibration_leaves_the_platform_as_it_was(lab, tmp_path):
     _, tech, _ = lab
     before = calibration_set_digest(tech.platform_dir)

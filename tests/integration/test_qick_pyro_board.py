@@ -115,10 +115,10 @@ def test_the_chassis_serves_the_qick_board_and_a_reboot_wipes_what_was_uploaded(
             print("uploaded", len(soc.get_cfg()["readouts"]))
         """, port)
         assert "uploaded 5" in out.stdout
-        assert chassis.qick_soc is not None and chassis.qick_soc.state.binprog is not None
+        assert chassis.qick_soc is not None and chassis.qick_soc._state.binprog is not None
         assert chassis.faults is not None
         chassis.faults.inject(apb.INSTRUMENT_FAULT_REBOOT)
-        assert chassis.qick_soc.state.binprog is None            # the FPGA forgot; the chip did not
+        assert chassis.qick_soc._state.binprog is None            # the FPGA forgot; the chip did not
     finally:
         asyncio.run_coroutine_threadsafe(chassis.stop(), loop).result(30)
         loop.call_soon_threadsafe(loop.stop)

@@ -112,7 +112,7 @@ def pulse_of(gen: GenState, wave: tuple[int, ...] | None) -> Pulse:
     envelope = None
     if outsel in ("product", "input"):
         start = (_u32(env) & 0xFFFFFF) * spc
-        mem = gen.envelope if gen.envelope is not None else np.zeros((start + n, 2), dtype=np.int16)
+        mem = gen.envelope if gen.envelope is not None else np.zeros((n, 2), dtype=np.int16)   # unloaded: zeros, no address-sized copy
         seg = mem[start:start + n].astype(np.float64)
         if seg.shape[0] < n:                                  # past the end of the memory: the address wraps
             seg = np.concatenate([seg, mem[:n - seg.shape[0]].astype(np.float64)])

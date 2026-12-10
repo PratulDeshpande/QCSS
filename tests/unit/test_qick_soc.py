@@ -60,22 +60,22 @@ def test_get_cfg_is_the_firmware_description_and_a_fresh_copy(soc):
 
 def test_a_loaded_program_is_kept_until_the_board_reboots(soc):
     soc.load_bin_program({"pmem": [[0] * 8], "wmem": None, "dmem": None}, load_mem=True)
-    assert soc.state.binprog is not None
+    assert soc._state.binprog is not None
     soc._reboot()
-    assert soc.state.binprog is None
+    assert soc._state.binprog is None
 
 
 def test_a_v2_program_is_cast_to_int32_words_as_the_driver_does(soc):
     soc.load_bin_program({"pmem": [[1, 2, 3, 4, 5, 6, 7, 8]], "wmem": [[9] * 8], "dmem": None})
-    assert soc.state.binprog["pmem"].dtype == np.int32
-    assert soc.state.binprog["wmem"].dtype == np.int32
+    assert soc._state.binprog["pmem"].dtype == np.int32
+    assert soc._state.binprog["wmem"].dtype == np.int32
 
 
 def test_a_v2_word_above_2_31_is_wrapped_to_32_bits_as_the_boards_numpy_does(soc):
     # a 7 GHz frequency word on a 6.88 Gsps generator exceeds 2**31: the board's numpy 1.x wraps the
     # int32 cast silently, and the tProc reads the same 32 bits either way
     soc.load_bin_program({"pmem": [[0] * 8], "wmem": [[2**32 - 5, 2**31, 0, 0, 0, 0, 0, 0]], "dmem": None})
-    assert soc.state.binprog["wmem"][0, :2].tolist() == [-5, -(2**31)]
+    assert soc._state.binprog["wmem"][0, :2].tolist() == [-5, -(2**31)]
 
 
 def test_envelopes_and_generator_settings_are_remembered_per_channel(soc):
@@ -83,9 +83,9 @@ def test_envelopes_and_generator_settings_are_remembered_per_channel(soc):
     soc.load_envelope(ch=3, data=env, addr=0)
     soc.set_nyquist(ch=3, nqz=2)
     soc.config_mux_gen(ch=10, tones=[{"freq_int": 1, "gain_int": 2}])
-    assert np.array_equal(soc.state.gens[3].envelope[:32], env)
-    assert soc.state.gens[3].nqz == 2
-    assert soc.state.gens[10].tones == [{"freq_int": 1, "gain_int": 2}]
+    assert np.array_equal(soc._state.gens[3].envelope[:32], env)
+    assert soc._state.gens[3].nqz == 2
+    assert soc._state.gens[10].tones == [{"freq_int": 1, "gain_int": 2}]
 
 
 def test_the_v2_counter_has_two_addresses_like_the_tprocs_axi_registers(soc):
@@ -97,7 +97,7 @@ def test_the_v2_counter_has_two_addresses_like_the_tprocs_axi_registers(soc):
 
 def test_start_src_takes_the_real_sources_only(soc):
     soc.start_src("external")
-    assert soc.state.start_src == "external"
+    assert soc._state.start_src == "external"
     with pytest.raises(RuntimeError, match="start_src must be internal or external, got bogus"):
         soc.start_src("bogus")                     # the tProc v2 driver's words
 
@@ -115,3 +115,9 @@ def test_a_mixer_frequency_on_a_generator_without_a_mixer_is_refused(soc):
 def test_a_nyquist_zone_other_than_1_or_2_is_refused(soc):
     with pytest.raises(RuntimeError, match="Nyquist zone must be 1 or 2"):
         soc.set_nyquist(ch=0, nqz=3)
+
+
+def test_the_board_has_no_public_state_attribute_the_real_board_lacks(soc):
+    """The real QickSoc exposes no ``state``; the mirror keeps its state under a private name."""
+    assert not hasattr(soc, "state")
+    assert soc._state is not None

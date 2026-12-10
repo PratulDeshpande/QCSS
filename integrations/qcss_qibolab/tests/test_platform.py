@@ -60,3 +60,41 @@ def test_a_circuit_runs_through_qibolabs_compiler_on_the_lab_natives(platform):
     c.add(gates.M(0, 1))
     freqs: dict[str, int] = dict(backend.execute_circuit(c, nshots=500).frequencies())
     assert freqs.get("10", 0) / 500 > 0.85                # clbit order as Qibo prints it: q0 then q1
+
+
+def _rz(*qubits: int):
+    from qibolab import PulseSequence, VirtualZ
+    return PulseSequence([(f"{q}/drive", VirtualZ(phase=0.3 + 0.1 * k)) for k, q in enumerate(qubits)])
+
+
+def _plan(platform, seq) -> None:
+    """Translate as the controller does and plan the job as the chassis does on submit (quark-QCSS #7)."""
+    from qibolab import ExecutionParameters
+
+    from qcss.config.loader import load_device, load_profile
+    from qcss.runtime.runner import SimulationContext
+    from qcss_qibolab.translate import translate
+    cluster = platform.instruments["cluster"]
+    qubits = sorted({int(ch.split("/")[0]) for ch in seq.channels})
+    for q in qubits:
+        seq = seq | platform.natives.single_qubit[q].MZ()
+    tr = translate(seq, platform.parameters.configs,
+                   ExecutionParameters(nshots=10, acquisition_type=AcquisitionType.DISCRIMINATION,
+                                       averaging_mode=AveragingMode.SINGLESHOT),
+                   [], los=cluster._los, tick_per_ns=cluster._tick_per_ns, sampling_rate=cluster.sampling_rate)
+    SimulationContext(load_profile("src/qcss/config/profiles/qblox_cluster_5q.yaml"),
+                      load_device("src/qcss/config/devices/transmon_5q.yaml")).plan(tr.job)
+
+
+def test_every_lab_cz_passes_validation(platform):
+    pairs = list(platform.natives.two_qubit)
+    assert len(pairs) == 6
+    for pair in pairs:
+        _plan(platform, platform.natives.two_qubit[pair].CZ())
+
+
+@pytest.mark.parametrize("seq", [lambda p: _rz(0, 1), lambda p: _rz(0, 3), lambda p: _rz(0, 0),
+                                 lambda p: _rz(0) + p.natives.two_qubit[(0, 1)].CZ()],
+                         ids=["rz0-rz1", "rz0-rz3", "rz0-rz0", "rz0-cz01"])
+def test_simultaneous_virtual_zs_pass_validation(platform, seq):
+    _plan(platform, seq(platform))
