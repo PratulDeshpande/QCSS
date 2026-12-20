@@ -10,7 +10,7 @@ requires-python = ">=3.12,<3.14"
 license = "Apache-2.0"
 authors = [{ name = "Pratul Deshpande" }]
 dependencies = [
-  "qcss>=0.1.0",
+  "qcss>=0.1.1",
   "qibolab==0.2.17",                # the Controller base class lives in qibolab._core: pin exactly
   "grpcio>=1.71.2",
 ]

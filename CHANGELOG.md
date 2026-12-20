@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
+First release that carries the virtual lab (the Qibolab driver, `qcss.client`, and the Qibocal technician path). The
+`v0.1.0` tag predates all of it, so `qcss_qibolab` could not import `qcss.client` against that tag
+(Quark-Quantum/quark-QCSS#12). The driver and dashboard now require `qcss>=0.1.1`.
+
 QCSS becomes a virtual lab: Quark reaches it exactly as it reaches a lab, through Qibolab, and
 cannot tell it is a simulator.
 
@@ -175,5 +181,6 @@ First public release.
 * Vendor adapters (Qibolab, Qblox face, QCoDeS) are not built.
 * The gRPC server has no authentication or TLS.
 
-[Unreleased]: https://github.com/PratulDeshpande/qcss/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/PratulDeshpande/qcss/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/PratulDeshpande/qcss/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/PratulDeshpande/qcss/releases/tag/v0.1.0

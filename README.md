@@ -24,7 +24,7 @@ Three ideas make it useful rather than a toy:
    instrument time, the chip keeps aging while idle and survives restarts, and simulator controls live
    on a separate admin channel that the lab interface never exposes.
 
-> **Status: alpha (0.1.0, with the virtual lab unreleased).** The simulator core, four physics tiers,
+> **Status: alpha (0.1.1, the first release with the virtual lab).** The simulator core, four physics tiers,
 > the chassis, the Qibolab driver and platforms, the Qibosoq-compatible board, the native QICK board
 > (Pyro4, tProc v1 and v2), the admin channel, the Qibocal technician and the QCSS Explorer dashboard are
 > implemented and tested. The Qblox and QCoDeS faces are not built yet. See [Limits](#limits).
@@ -390,7 +390,7 @@ QCSS is written and maintained by Pratul Deshpande ([@PratulDeshpande](https://g
 @software{deshpande_qcss,
   author  = {Deshpande, Pratul},
   title   = {{QCSS: Quantum Control Stack Simulator}},
-  version = {0.1.0},
+  version = {0.1.1},
   url     = {https://github.com/PratulDeshpande/QCSS}
 }
 ```

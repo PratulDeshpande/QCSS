@@ -2457,7 +2457,7 @@ wheels = [
 
 [[package]]
 name = "qcss"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -2592,7 +2592,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "grpcio", specifier = ">=1.71.2" },
-    { name = "qcss", specifier = ">=0.1.0" },
+    { name = "qcss", specifier = ">=0.1.1" },
     { name = "qibo", marker = "extra == 'circuits'", specifier = ">=0.3,<0.4" },
     { name = "qibolab", specifier = "==0.2.17" },
 ]
