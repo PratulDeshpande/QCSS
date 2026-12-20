@@ -210,13 +210,15 @@ async def serve(
     properties: Callable[[], device_pb2.DeviceProperties] | None = None,
     reflection: bool = False,
     faults: InstrumentFaults | None = None,
+    insecure: bool = False,
 ) -> grpc.aio.Server:
     """address: 'unix:C:/.../qcss.sock' (Windows 10+) or '127.0.0.1:50051'.
     tls: PEM (certificate chain, private key); token: required as `authorization: Bearer <token>`.
-    Never bind 0.0.0.0 without TLS (see check_bind_is_safe).
+    A network bind without both TLS and a token is refused (check_bind_is_safe) unless insecure=True.
     reflection: advertise the services (debugging only; an instrument does not describe its own API).
     faults: instrument faults injected through the admin channel, applied to every call but health checks.
     """
+    check_bind_is_safe(address, tls=tls is not None, token=bool(token), insecure=insecure)
     device_desc = device if device is not None else pb.DescribeDeviceResponse()
     server = grpc.aio.server(
         maximum_concurrent_rpcs=256,                    # past this, calls get RESOURCE_EXHAUSTED rather than pile up
