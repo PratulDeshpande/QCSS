@@ -283,7 +283,7 @@ async def test_health_check_reports_serving_and_debug_reflection_lists_service()
 async def test_reflection_is_off_by_default():
     if not _can_connect_loopback():
         pytest.skip("Loopback socket connection not permitted in current sandbox environment")
-    from grpc_reflection.v1alpha import reflection_pb2, reflection_pb2_grpc
+    from grpc_reflection.v1alpha import reflection_pb2_grpc
 
     jobs = JobManager(fake_runner, fake_validator)
     addr = f"127.0.0.1:{_free_port()}"
@@ -291,10 +291,9 @@ async def test_reflection_is_off_by_default():
     try:
         async with grpc.aio.insecure_channel(addr) as ch:
             refl: Any = reflection_pb2_grpc.ServerReflectionStub(cast(Any, ch))
-            with pytest.raises(grpc.aio.AioRpcError) as err:
-                async for _ in refl.ServerReflectionInfo(iter([reflection_pb2.ServerReflectionRequest(list_services="")])):
-                    pass
-            assert err.value.code() == grpc.StatusCode.UNIMPLEMENTED
+            # Send nothing: a request racing the server's refusal can surface as INTERNAL instead.
+            call = refl.ServerReflectionInfo(timeout=10)
+            assert await call.code() == grpc.StatusCode.UNIMPLEMENTED
     finally:
         await server.stop(None)
         await jobs.close()

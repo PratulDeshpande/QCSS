@@ -294,6 +294,7 @@ ChassisConfig:
   workers: Process-pool workers for chunks (0 runs in threads).
   reflection: gRPC reflection (debug only; it reveals the service is QCSS).
   save_interval_s: How often the chip state is saved.
+  insecure: Allows a network bind without TLS and a token (trusted networks only).
 
 Mode:
   _about:

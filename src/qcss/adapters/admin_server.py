@@ -11,7 +11,7 @@ from collections.abc import Callable
 import grpc
 from grpc.aio import ServicerContext
 
-from qcss.adapters.grpc_server import BearerTokenInterceptor
+from qcss.adapters.grpc_server import BearerTokenInterceptor, check_bind_is_safe
 from qcss.adapters.instrument_faults import InstrumentFaults
 from qcss.admin.v1 import admin_pb2 as apb
 from qcss.admin.v1 import admin_pb2_grpc as apbg
@@ -148,9 +148,10 @@ class AdminService(apbg.AdminServiceServicer):
 
 
 async def serve_admin(address: str, servicer: AdminService, *, tls: tuple[bytes, bytes] | None = None,
-                      token: str | None = None) -> grpc.aio.Server:
+                      token: str | None = None, insecure: bool = False) -> grpc.aio.Server:
     """Bind the admin channel. Keep it on loopback, or behind TLS and its own token (check_bind_is_safe)."""
-    server = grpc.aio.server(interceptors=[BearerTokenInterceptor(token)])
+    check_bind_is_safe(address, tls=tls is not None, token=bool(token), insecure=insecure)
+    server =grpc.aio.server(interceptors=[BearerTokenInterceptor(token)])
     apbg.add_AdminServiceServicer_to_server(servicer, server)
     if tls is not None:
         port = server.add_secure_port(address, grpc.ssl_server_credentials([(tls[1], tls[0])]))

@@ -362,7 +362,7 @@ def _check_qick_options(qick_ns: str | None, qick_listen: str, start_ns: bool, i
 @click.option("--profile", default="qblox_cluster_5q", help="Hardware profile name or path")
 @click.option("--device", default=None, help="Device specification path or name")
 @click.option("--workers", type=int, default=0, help="Spawn worker processes for simulation (0 = one thread)")
-@click.option("--seed", type=int, default=None,
+@click.option("--seed", type=click.IntRange(min=0), default=None,
               help="Global seed of the random-stream tree (default: fresh entropy, as a real lab never repeats)")
 @click.option("--tls-cert", type=click.Path(dir_okay=False), default=None, help="PEM server certificate (chain)")
 @click.option("--tls-key", type=click.Path(dir_okay=False), default=None, help="PEM private key of --tls-cert")
@@ -448,7 +448,8 @@ def serve_cmd(host: str, port: int, listen: str | None, profile: str, device: st
             profile=prof, device=dev, lab_address=addr, admin_address=admin_listen, tls=tls, token=token,
             admin_token=admin_token, state_dir=pathlib.Path(state_dir) if state_dir else None, seed=seed,
             time_scale=time_scale, deterministic=deterministic, tier=tier.upper(), workers=workers,
-            reflection=debug_reflection, board_address=board_listen, qick_ns=qick_ns, qick_name=qick_name,
+            reflection=debug_reflection, insecure=insecure, board_address=board_listen, qick_ns=qick_ns,
+            qick_name=qick_name,
             qick_listen=qick_listen, qick_firmware=qick_firmware, qick_start_ns=qick_start_ns, qick_loopback=cables))
     except ValueError as err:                       # a saved state that cannot be restored, for one
         raise click.ClickException(str(err)) from None

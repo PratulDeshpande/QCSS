@@ -127,6 +127,10 @@ cannot tell it is a simulator.
   and the client falls back to the status code and message if the details cannot be decoded (quark-QCSS #11).
 * The `qibocal` extra keeps qibo below 0.3.7, which moved a module Qibocal 0.2.6 imports.
 * A requested T0 is refused when a pulse cannot be lifted to a gate.
+* `serve()` and `serve_admin()` refuse a network bind without TLS and a token, as the CLI already did
+  (`insecure=True`, or `ChassisConfig.insecure`, allows it).
+* `qcss serve --seed` refuses a negative number. Long waveforms are no longer kept in the lifter's cache.
+* The Explorer sends `Content-Security-Policy` (no framing), `nosniff` and `no-referrer` headers.
 
 ### Known limitations
 

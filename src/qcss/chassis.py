@@ -58,6 +58,7 @@ class ChassisConfig:
     workers: int = 0
     reflection: bool = False
     save_interval_s: float = 60.0
+    insecure: bool = False               # allow a network bind without TLS and a token
 
 
 log = logging.getLogger("qcss.chassis")
@@ -117,10 +118,10 @@ class Chassis:
         faults = self.faults = InstrumentFaults(on_reboot=self._on_reboot)
         self._lab = await serve(c.lab_address, self.jobs, describe_device(c.profile, self.ctx.bindings),
                                 self.ctx.calibration, tls=c.tls, token=c.token, reflection=c.reflection,
-                                faults=faults)
+                                faults=faults, insecure=c.insecure)
         if c.admin_address is not None:
             self._admin = await serve_admin(c.admin_address, AdminService(self.ctx, self.jobs, faults),
-                                            tls=c.tls, token=c.admin_token)
+                                            tls=c.tls, token=c.admin_token, insecure=c.insecure)
         if c.board_address is not None:
             self._board = QibosoqBoard(self.jobs, BoardWiring.from_bindings(self.ctx.bindings), c.profile, faults)
             await self._board.start(c.board_address)

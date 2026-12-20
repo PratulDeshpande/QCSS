@@ -64,7 +64,9 @@ def lift_1q(omega: np.ndarray, dt_ns: float, alpha_rad_ns: float, detuning_rad_n
     omega = np.ascontiguousarray(omega, dtype=np.complex128)
     key = hashlib.blake2b(omega.tobytes() + np.array([dt_ns, alpha_rad_ns, detuning_rad_ns]).tobytes(),
                           digest_size=16).digest()
-    u2, leak = _lift_cached(key, omega.tobytes(), float(dt_ns), float(alpha_rad_ns), float(detuning_rad_ns))
+    # The cache keeps every key's samples, so long waveforms bypass it: at most 4096 x 64 KiB = 256 MiB.
+    lift = _lift_cached if omega.nbytes <= 64 * 1024 else _lift_cached.__wrapped__
+    u2, leak = lift(key, omega.tobytes(), float(dt_ns), float(alpha_rad_ns), float(detuning_rad_ns))
     return u2.copy(), leak
 
 

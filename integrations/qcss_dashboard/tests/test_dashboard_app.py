@@ -16,6 +16,14 @@ def test_health_reports_version_and_links(client):
     assert body["ok"] and body["lab"] is None and body["admin"] is None
 
 
+def test_responses_forbid_framing_and_content_sniffing(client):
+    for path in ("/api/health", "/api/registry"):
+        headers = client.get(path).headers
+        assert headers["x-content-type-options"] == "nosniff"
+        assert "frame-ancestors 'none'" in headers["content-security-policy"]
+        assert headers["referrer-policy"] == "no-referrer"
+
+
 def test_registry_endpoint_serves_fields_and_layers(client):
     body = client.get("/api/registry").json()
     assert len(body["fields"]) > 200 and {la["id"] for la in body["layers"]} >= {"A", "B", "C", "D", "E"}

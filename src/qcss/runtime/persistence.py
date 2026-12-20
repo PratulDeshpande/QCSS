@@ -17,7 +17,7 @@ from pathlib import Path
 
 from qcss.runtime.runner import SimulationContext
 
-FORMAT = 2
+FORMAT = 2      # shortcut: no migration, a file of another format is refused; add a migrator when users keep state
 
 
 def _device_digest(ctx: SimulationContext) -> str:
