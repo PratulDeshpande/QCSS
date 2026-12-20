@@ -58,6 +58,8 @@ cannot tell it is a simulator.
 
 ### Fixed
 
+* The capture-memory guard priced every acquisition at the readout's 6000-shot calibration batch, so a long trace of
+  a played tone was refused even for one shot. A played tone is now priced by the job's own shots.
 * The Explorer bridge's GET `/api/views/chip` and `/api/views/readout` skipped the bounds their POST twins apply
   (`hours=1e9` simulated a billion hours of drift). They now share the POST handlers, so out-of-range values are a 400.
   The sandbox counts a sweep's points before planning, so a million-point sweep is refused without being compiled.
