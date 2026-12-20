@@ -88,6 +88,18 @@ def test_a_readout_window_too_long_to_hold_is_refused(ctx):
     assert "capture memory" in refused(ctx, small_job(integration_ticks=16_000_000))
 
 
+def toned_trace_job(shots: int) -> job_pb2.Job:
+    job = small_job(integration_ticks=200_000, shots=shots)
+    job.main.instructions[1].acquire.mode = job_pb2.ACQUISITION_MODE_RAW_TRACE
+    job.main.instructions.add(start_tick=24, play=job_pb2.Play(channel_id="ro_q0", waveform_id="pi", amplitude=0.5))
+    return job
+
+
+def test_a_long_trace_of_a_played_tone_is_priced_by_its_own_shots(ctx):
+    assert ctx.plan(toned_trace_job(shots=1)).points      # a played tone needs no calibration batch
+    assert "capture memory" in refused(ctx, toned_trace_job(shots=10_000))
+
+
 def test_a_record_too_large_to_hold_fails_cleanly():
     readout = DispersiveReadout(ResonatorParams(0.05, (0.0, 0.0, 0.0), 0.0, 0.5, 0))
     with pytest.raises(ValueError, match="capture memory"):

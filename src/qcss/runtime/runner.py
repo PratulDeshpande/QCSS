@@ -407,12 +407,17 @@ class SimulationContext:
     def _over_capture_memory(self, prog: Any, num_shots: int) -> list[tuple[str, str]]:
         """Acquisitions too long to simulate on this host, however well they fit the hardware's own limit."""
         bad: list[tuple[str, str]] = []
-        for op in _all_ops(prog.ops):
+        ops = list(_all_ops(prog.ops))
+        for op in ops:
             b = self.bindings.get(op.channel_id) if isinstance(op, Acquire) else None
             if b is None or b.generator_id not in self.ticks_per_sample:
                 continue
             samples = op.integration // self.ticks_per_sample[b.generator_id]
-            shots = max(3 * SurrogateReadout.CAL_SHOTS, num_shots if op.mode == "raw_trace" else 0)
+            # a played tone is simulated for the job's own shots; without one the readout calibrates on its own batch
+            if any(isinstance(o, Play) and o.channel_id == op.channel_id and o.start <= op.start for o in ops):
+                shots = num_shots if op.mode == "raw_trace" else min(num_shots, CHUNK_SHOTS)
+            else:
+                shots = max(3 * SurrogateReadout.CAL_SHOTS, num_shots if op.mode == "raw_trace" else 0)
             if readout_bytes(shots, samples) > MAX_READOUT_BYTES:
                 bad.append((op.path, "needs more capture memory than the instrument has"))
         return bad
